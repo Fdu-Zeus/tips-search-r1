@@ -1,0 +1,74 @@
+{
+  "step": 1005,
+  "teacher": 1000,
+  "alpha": 0.015662371410197457,
+  "config": "bc9a92145f16c6efa33eb42d1ecf52e641c6183a3fcefd6ec4a0171933ff2129",
+  "ranks": [
+    {
+      "rank": 0,
+      "digest": "bbf929004eaa5242877168551d039f536f9d5b9b7734fa5935d544b5fa3572e8",
+      "size": 4628965350,
+      "adam_steps": [
+        1005
+      ]
+    },
+    {
+      "rank": 1,
+      "digest": "cb32577192da4251120ea03ad9bad9312063a4dd89208fc76cfb5381ded431c2",
+      "size": 4628965350,
+      "adam_steps": [
+        1005
+      ]
+    },
+    {
+      "rank": 2,
+      "digest": "b062735b25d33bf2572f555616fa7373e6c47485fb5996dc652475555063bf99",
+      "size": 4628965350,
+      "adam_steps": [
+        1005
+      ]
+    },
+    {
+      "rank": 3,
+      "digest": "08ea647d90926289798d26b8576e1483e3897b8a5b4a9ebd6826fab1c97305e6",
+      "size": 4628965350,
+      "adam_steps": [
+        1005
+      ]
+    },
+    {
+      "rank": 4,
+      "digest": "4cc263fadba305b1bac03eaaeafb98740b785f9fa06d1293a2b142ffc024d9ad",
+      "size": 4628965350,
+      "adam_steps": [
+        1005
+      ]
+    },
+    {
+      "rank": 5,
+      "digest": "d5d9af2809438c05c539f6bbcf14624bb6e185bbe016b1e593d9a6ffdb6192b9",
+      "size": 4628965350,
+      "adam_steps": [
+        1005
+      ]
+    },
+    {
+      "rank": 6,
+      "digest": "0555960662a667244a62b8a5913eb1eaa9f4282ded3d01db014d5cc10ca0e0a1",
+      "size": 4628965350,
+      "adam_steps": [
+        1005
+      ]
+    },
+    {
+      "rank": 7,
+      "digest": "83aa57be7ef61ea0c687d0a442900e229dca3cfcf9253cbfafca1a21fba90a64",
+      "size": 4628965350,
+      "adam_steps": [
+        1005
+      ]
+    }
+  ],
+  "driver": "9b2bc5d6d91b7308a008576a2a460e2a711a893755ca1709b34306bc9a434188",
+  "teacher_sha": "8393dd66ff62772692e76a29d34ba937d0fcd4be7f167f5f2c08a94388cdc4c0"
+}

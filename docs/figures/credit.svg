@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 306" role="img">
+<title>各 Teacher 窗口中的非零信用 token 占比及平均绝对信用</title>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<text x="19" y="33" fill="#142d48" text-anchor="start" font-weight="700" font-size="19">Teacher</text>
+<text x="158" y="33" fill="#142d48" text-anchor="start" font-weight="700" font-size="19">非零信用 token 占比</text>
+<text x="561" y="33" fill="#142d48" text-anchor="start" font-weight="700" font-size="19">每个策略 token 的平均 |信用|</text>
+<text x="21" y="74" fill="#142d48" text-anchor="start" font-weight="700" font-size="18">0</text>
+<rect x="158" y="58" width="260" height="17" rx="2" fill="#e8eff7"/>
+<rect x="158" y="58" width="100.44" height="17" rx="2" fill="#2355cc"/>
+<text x="432" y="74" fill="#2355cc" text-anchor="start" font-weight="700" font-size="18">19.32%</text>
+<rect x="561" y="58" width="219" height="17" rx="2" fill="#e8eff7"/>
+<rect x="561" y="58" width="203.604" height="17" rx="2" fill="#007d72"/>
+<text x="794" y="74" fill="#007d72" text-anchor="start" font-weight="700" font-size="18">0.01302</text>
+<text x="21" y="115" fill="#142d48" text-anchor="start" font-weight="700" font-size="18">200</text>
+<rect x="158" y="99" width="260" height="17" rx="2" fill="#e8eff7"/>
+<rect x="158" y="99" width="256.307" height="17" rx="2" fill="#2355cc"/>
+<text x="432" y="115" fill="#2355cc" text-anchor="start" font-weight="700" font-size="18">49.29%</text>
+<rect x="561" y="99" width="219" height="17" rx="2" fill="#e8eff7"/>
+<rect x="561" y="99" width="157.127" height="17" rx="2" fill="#007d72"/>
+<text x="794" y="115" fill="#007d72" text-anchor="start" font-weight="700" font-size="18">0.01004</text>
+<text x="21" y="156" fill="#142d48" text-anchor="start" font-weight="700" font-size="18">400</text>
+<rect x="158" y="140" width="260" height="17" rx="2" fill="#e8eff7"/>
+<rect x="158" y="140" width="55.0346" height="17" rx="2" fill="#2355cc"/>
+<text x="432" y="156" fill="#2355cc" text-anchor="start" font-weight="700" font-size="18">10.58%</text>
+<rect x="561" y="140" width="219" height="17" rx="2" fill="#e8eff7"/>
+<rect x="561" y="140" width="19.1382" height="17" rx="2" fill="#007d72"/>
+<text x="794" y="156" fill="#007d72" text-anchor="start" font-weight="700" font-size="18">0.00122</text>
+<text x="21" y="197" fill="#142d48" text-anchor="start" font-weight="700" font-size="18">600</text>
+<rect x="158" y="181" width="260" height="17" rx="2" fill="#e8eff7"/>
+<rect x="158" y="181" width="34.12" height="17" rx="2" fill="#2355cc"/>
+<text x="432" y="197" fill="#2355cc" text-anchor="start" font-weight="700" font-size="18">6.56%</text>
+<rect x="561" y="181" width="219" height="17" rx="2" fill="#e8eff7"/>
+<rect x="561" y="181" width="6.48256" height="17" rx="2" fill="#007d72"/>
+<text x="794" y="197" fill="#007d72" text-anchor="start" font-weight="700" font-size="18">0.00041</text>
+<text x="21" y="238" fill="#142d48" text-anchor="start" font-weight="700" font-size="18">800</text>
+<rect x="158" y="222" width="260" height="17" rx="2" fill="#e8eff7"/>
+<rect x="158" y="222" width="71.1364" height="17" rx="2" fill="#2355cc"/>
+<text x="432" y="238" fill="#2355cc" text-anchor="start" font-weight="700" font-size="18">13.68%</text>
+<rect x="561" y="222" width="219" height="17" rx="2" fill="#e8eff7"/>
+<rect x="561" y="222" width="17.4806" height="17" rx="2" fill="#007d72"/>
+<text x="794" y="238" fill="#007d72" text-anchor="start" font-weight="700" font-size="18">0.00112</text>
+<text x="21" y="279" fill="#142d48" text-anchor="start" font-weight="700" font-size="18">1000 *</text>
+<rect x="158" y="263" width="260" height="17" rx="2" fill="#e8eff7"/>
+<rect x="158" y="263" width="33.4209" height="17" rx="2" fill="#2355cc"/>
+<text x="432" y="279" fill="#2355cc" text-anchor="start" font-weight="700" font-size="18">6.43%</text>
+<rect x="561" y="263" width="219" height="17" rx="2" fill="#e8eff7"/>
+<rect x="561" y="263" width="5.68616" height="17" rx="2" fill="#007d72"/>
+<text x="794" y="279" fill="#007d72" text-anchor="start" font-weight="700" font-size="18">0.00036</text>
+</g></svg>

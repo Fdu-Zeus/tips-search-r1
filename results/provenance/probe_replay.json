@@ -1,0 +1,33 @@
+{
+  "passed": true,
+  "step": 608,
+  "source": "tips_grpo_b64_20261213_c100",
+  "turns_sha": "4b4b0f1c8199cbe61020ef31a552fe5fc27f114301bfd1942d2699039b56ad47",
+  "mode": "Stored advantages and action masks, synthetic unit PPO ratio. Actual old per-rank gradients unavailable.",
+  "archived": [
+    {
+      "step": 101,
+      "logged": 2.6254763692179495e-05,
+      "rank0": 2.6254763692179495e-05,
+      "eight": 2.621958158330884e-05
+    },
+    {
+      "step": 102,
+      "logged": 3.0212779142857472e-05,
+      "rank0": 3.0212779142857472e-05,
+      "eight": 3.1377732453596874e-05
+    }
+  ],
+  "contrast_groups": 2,
+  "unit_ratio_changed": [
+    0,
+    14,
+    14,
+    62,
+    103,
+    76,
+    93,
+    83
+  ],
+  "unit_ratio_global": 9.22249064672109e-08
+}

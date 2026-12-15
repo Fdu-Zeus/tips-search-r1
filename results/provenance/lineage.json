@@ -1,0 +1,23 @@
+{
+  "parent": "tips_grpo_b64_20261213_c100",
+  "child": "tips_grpo_b64_20261214_c600",
+  "step": 600,
+  "parent_config": "14f4e88d553738f5ff8dbe896753be97881a73a436a2b0591ecdec5e92f60280",
+  "parent_commit": "b28f359f43679966a6b76af5521b748cda3c8abd",
+  "child_commit": "66b19303135079ce8e84cfb6a5c4228c20990380",
+  "child_config": "bc9a92145f16c6efa33eb42d1ecf52e641c6183a3fcefd6ec4a0171933ff2129",
+  "checkpoint": "44bcfd433f961271c43e1992e348b02b2f7708f348cf2dfa4a2434e6c67989b8",
+  "parent_tx": "9c4abf85841421a74790b6a37459fab3581b7b9b2f91662d984740617ce0b152",
+  "resolved_sha": "bed64fdd6dccef7bcbd290976e718aea9eb869b4c7af91a6375e627cc9995063",
+  "verification_sha": "f20d10397ef6dfcaa156d698bb3f7a2b65b8c56147a86dcce0aa2810d1f0e0e9",
+  "assets": "0746b48262b7db67a13b9854200298282d0e11ff96dd6fce735b26b5c17ea1fb",
+  "initial_data_offset": 38400,
+  "failure_sha": "3fe99fc57453bf232fa5fe55b7c16e8cb53e928e57bc21c5c63a446729144f05",
+  "teacher_sha": "da5fb16b12384ae9f8b2763aa6f507299486044d7762c8c7362a212678dbbd54",
+  "superseded": [
+    601,
+    608
+  ],
+  "original_lineage_sha": "8c3871692b5602e592ed97d276782458f7938d06f685735cd927217e8a642403",
+  "cpu_sha": "325f36e634e45d396429e0bb528f249d6e2f5019edbcb4622d0aa23728877a13"
+}

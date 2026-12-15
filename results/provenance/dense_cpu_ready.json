@@ -1,0 +1,58 @@
+{
+  "status": "ready",
+  "model": "e5-base-v2",
+  "index": "e5_HNSW64.index",
+  "index_type": "IndexHNSWFlat",
+  "dimension": 768,
+  "documents": 21015324,
+  "hnsw_upper_layer_neighbors": 64,
+  "hnsw_base_layer_neighbors": 128,
+  "ef_search": 16,
+  "metric": "inner_product",
+  "encoder_device": "cpu",
+  "encoder_dtype": "float32",
+  "query_prefix": "query: ",
+  "pooling": "attention-mask mean, L2 normalized",
+  "query_max_length": 256,
+  "torch_threads": 8,
+  "faiss_threads": 8,
+  "workers": 2,
+  "wiki_mirror": {
+    "files": {
+      "wiki-18.jsonl": {
+        "sha256": "43d7d3f58d01d711d95b00b70584211eea639fa46802905a4b7e11cf0617752d",
+        "bytes": 14393573105
+      },
+      "wiki-18.jsonl.offsets.u64": {
+        "sha256": "e751fcbd14ab09a702c5da02d5f383b0ff3fdb1492ad83be6cf83fb2b1a34bb4",
+        "bytes": 168122592
+      }
+    },
+    "seconds": 55.9995115660131
+  },
+  "replay": {
+    "passed": true,
+    "source_run": "tips_grpo_b64_20261212_v1",
+    "step": 80,
+    "queries": 280,
+    "documents": 840,
+    "max_score_error": 0.0,
+    "serial_parallel_identical": true,
+    "timings_s": {
+      "1": [
+        2.271907363086939,
+        2.267845395952463
+      ],
+      "2": [
+        1.3958930969238281,
+        1.404504757374525
+      ]
+    },
+    "chosen_workers": 2,
+    "archived_http_s": 35.959315817803144
+  },
+  "load_seconds": 90.885238237679,
+  "cgroup_limit_bytes": 274877906944,
+  "reserve_bytes": 34359738368,
+  "peak_cgroup_bytes_during_load": 81836122112
+}

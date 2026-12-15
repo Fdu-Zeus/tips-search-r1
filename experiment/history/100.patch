@@ -1,0 +1,1891 @@
+--- a/operations/bridge.py
++++ /dev/null
+@@ -1,148 +0,0 @@
+-"""Read, validate and import a committed checkpoint without changing any source files."""
+-import hashlib,json,os,re,shutil,sys,time
+-from pathlib import Path
+-from pin import ROOT,sha
+-from run import check_assets,git_version
+-from tips.lineage import (PARENT_ID,CHILD_ID,PARENT_ROOT,PARENT,CHILD,VERIFICATION,
+-        BASE_COMMIT,TEST_SHA,CUT,no_unresolved_updates,ensure,same_recipe,read)
+-from tips.limits import ALPHA,approved
+-from results import write,evaldir
+-from pipeline import git
+-from tips.lineage import STOP_SHA,stopped_source,FIRST
+-from stage600 import attach,STORE
+-
+-SOURCE_CONFIG='14f4e88d553738f5ff8dbe896753be97881a73a436a2b0591ecdec5e92f60280'
+-SOURCE_APPROVAL='73cd66462a21b2f3bf4864ecd820a6d918176b77db104b3c140105715412340e'
+-SERVICE=ROOT/'runs'/('retriever_'+CHILD_ID)
+-STATUS=PARENT_ROOT/'reports/operations'/PARENT_ID/'status.json'
+-REPORT=ROOT/'reports/operations'/CHILD_ID
+-HANDOFF=ROOT/'reports/cutover'
+-GATE=ROOT/'reports/authorization'/(CHILD_ID+'.json')
+-CPU=ROOT/'reports/cpu.log'
+-PREFIX=PARENT/'provenance'
+-VERIFY=PARENT_ROOT/'runs'/VERIFICATION/'verification.json'
+-
+-def fresh():
+-    for p in (CHILD,GATE,REPORT,SERVICE,evaldir(CHILD),ROOT/'runs'/VERIFICATION):
+-        ensure(not os.path.lexists(p),'occupied destination '+str(p))
+-
+-def check_code():
+-    code=git_version()
+-    ensure(git('status','--porcelain')=='' and git('merge-base',code,BASE_COMMIT)==BASE_COMMIT,
+-           'unclean or unrelated code')
+-    return code
+-
+-def evidence():
+-    ensure(__debug__ and Path.cwd()==ROOT and os.environ['CUDA_VISIBLE_DEVICES']=='','wrong execution context')
+-    ensure(sha(PARENT/'config.json')==SOURCE_CONFIG and sha(PREFIX/'approval.json')==SOURCE_APPROVAL,
+-           'parent provenance drift')
+-    proof=read(VERIFY)
+-    source=read(PREFIX/'approval.json')
+-    ensure(sha(VERIFY)==TEST_SHA==sha(PREFIX/'verification.json')==source['verification_sha']
+-           and proof['passed'] and proof['tests']==source['tests'] and source['passed']
+-           and proof['commit']==source['preflight_commit'] and source['commit']==BASE_COMMIT
+-           and source['formal_id']==PARENT_ID and source['source_tar_sha']==sha(PREFIX/'source.tar')
+-           and source['production_sha']==sha(ROOT/'configs/production.json'),'missing original preflight')
+-    for f in ('assets.lock.json','eval480.json','production.json'):
+-        ensure(sha(ROOT/'configs'/f)==sha(PREFIX/f),'fixed input changed '+f)
+-    ensure('\nOK\n' in CPU.read_text() and 'FAILED (' not in CPU.read_text(),'CPU tests')
+-    ensure(shutil.disk_usage(ROOT).free>1250*2**30 and shutil.disk_usage('/tmp').free>24*2**30,
+-           'storage reserve')
+-    check_assets()
+-    ensure(read(ROOT/'reports/probe_replay.json')['passed'],'archived diagnostic failed')
+-    return proof,source
+-
+-def plan():
+-    from tips.launch import resolve
+-    proof,source=evidence()
+-    cfg=read(ROOT/'configs/production.json')
+-    cfg.update(run_id=CHILD_ID,commit=check_code(),assets=sha(ROOT/'configs/assets.lock.json'),
+-               revisions=check_assets()['revisions'],python=sys.version)
+-    same_recipe(read(PARENT/'config.json'),cfg)
+-    ensure((cfg['mode'],cfg['alpha'],cfg['refresh'],cfg['updates'],cfg['prompts'],cfg['rollouts'],
+-            cfg['micro_per_gpu'],cfg['save_every'])==('formal',ALPHA,200,1005,64,5,2,50),'protocol')
+-    resolved=resolve(CHILD,cfg)
+-    old=read(PARENT/'resolved.json')
+-    old['trainer'].update(experiment_name=CHILD_ID,default_local_dir=str(CHILD/'checkpoints'),
+-                          trajectory_dir=str(CHILD/'logs'))
+-    ensure(resolved==old,'resolved changes outside output locations')
+-    return cfg,resolved
+-
+-def complete(run,step):
+-    row=read(run/f'transactions/{step}.json')
+-    path=run/'checkpoints'/str(step)
+-    names={'commit.json','driver.pt'}|{f'rank{r}.pt' for r in range(8)}
+-    ensure(path.is_dir() and not path.is_symlink() and not path.with_suffix('.partial').exists()
+-           and {p.name for p in path.iterdir()}==names and
+-           all(p.is_file() and not p.is_symlink() for p in path.iterdir()),'incomplete checkpoint')
+-    md=read(path/'commit.json')
+-    ensure(md['step']==step==row['step']==row['actual_updates']==row['actor']['actor/adam_step']
+-           and row['actor']['actor/optimizer_steps_this_batch']==1 and row['status']=='updated'
+-           and row['checkpoint_s']>0 and row['next_teacher']==md['teacher']==step==CUT and row['teacher']['version']==400
+-           and md['alpha']==row['alpha']==ALPHA and md['config']==sha(run/'config.json')==SOURCE_CONFIG
+-           and md['teacher_sha']==sha(run/f'exports/{step}/source.json') and not row.get('stop_reason')
+-           and row['actor']['actor/grad_norm']>0 and row['actor']['actor/param_probe_delta']>0
+-           and row['checkpoint_bytes']==sum(x['size'] for x in md['ranks']),'invalid checkpoint transaction')
+-    ensure(sorted(x['rank'] for x in md['ranks'])==list(range(8)) and all(x['adam_steps']==[step]
+-           and x['size']==(path/f"rank{x['rank']}.pt").stat().st_size>0
+-           and re.fullmatch('[a-f0-9]{64}',x['digest']) for x in md['ranks'])
+-           and md['driver']==sha(path/'driver.pt'),'incomplete optimizer or driver')
+-    return md
+-
+-def clean_boundary():
+-    stopped_source()
+-    return complete(PARENT,CUT)
+-
+-def prepare(code):
+-    cfg,resolved=plan()
+-    ensure(cfg['commit']==code,'different continuation')
+-    proof,source=evidence()
+-    md=clean_boundary()
+-    report=REPORT
+-    r=CHILD
+-    r.mkdir()
+-    for name in ('logs','transactions','turns','cuda','performance','exports','checkpoints','analysis','provenance'):
+-        (r/name).mkdir()
+-    write(r/'config.json',cfg)
+-    write(r/'resolved.json',resolved)
+-    attach(r)
+-    shutil.copyfile(STORE/'verified.json',report/'verified_import.json')
+-    shutil.copyfile(PARENT/'STOP_REASON.json',report/'prior_stop_608.json')
+-    shutil.copyfile(PARENT/'provenance/lineage.json',report/'prior_lineage.json')
+-    shutil.copyfile(PARENT_ROOT/'reports/operations'/PARENT_ID/'status.json',report/'prior_status.json')
+-    shutil.copyfile(ROOT/'reports/probe_replay.json',report/'probe_replay.json')
+-    for i in range(1,CUT+1):
+-        f=Path('transactions')/f'{i}.json'
+-        shutil.copy2(PARENT/f,r/f)
+-        ensure(sha(PARENT/f)==sha(r/f),'transaction copy')
+-    no_unresolved_updates(r,CUT)
+-    clean_boundary()
+-    v=ROOT/'runs'/VERIFICATION
+-    v.mkdir()
+-    shutil.copyfile(VERIFY,v/'verification.json')
+-    (v/'ORIGIN.txt').write_text(f'Original preflight evidence at {VERIFY}\nSHA-256 {TEST_SHA}\n')
+-    for name in ('assets.lock.json','eval480.json','production.json','baseline.json','scorers.json','verification.json'):
+-        shutil.copyfile(PREFIX/name,report/name)
+-    shutil.copyfile(PREFIX/'approval.json',report/'parent_approval.json')
+-    shutil.copyfile(CPU,report/'cpu.log')
+-    git('archive','--format=tar','--output='+str(report/'source.tar'),code)
+-    link=dict(parent=PARENT_ID,child=CHILD_ID,step=CUT,parent_config=SOURCE_CONFIG,
+-        parent_approval=SOURCE_APPROVAL,parent_commit=BASE_COMMIT,child_commit=code,
+-        child_config=sha(r/'config.json'),checkpoint=sha(r/f'checkpoints/{CUT}/commit.json'),
+-        parent_tx=sha(PARENT/f'transactions/{CUT}.json'),resolved_sha=sha(r/'resolved.json'),
+-        verification_sha=TEST_SHA,assets=cfg['assets'],parent_path=str(PARENT),initial_data_offset=CUT*cfg['prompts'],failure_sha=STOP_SHA,teacher_sha=md['teacher_sha'],
+-        superseded=[601,608],first_path=str(FIRST),original_lineage_sha=sha(PREFIX/'lineage.json'),
+-        inherited_logs_and_turns=str(PARENT),source_stop=str(PARENT/'STOP_REASON.json'),cpu_sha=sha(CPU))
+-    write(report/'lineage.json',link)
+-    shutil.copytree(report,r/'provenance',ignore=shutil.ignore_patterns('events.jsonl','status.json','*.writing'),
+-                    dirs_exist_ok=True)
+-    gate=dict(formal_id=CHILD_ID,passed=proof['passed'],tests=proof['tests'],commit=code,assets=cfg['assets'],
+-         production_sha=source['production_sha'],verification_sha=TEST_SHA,verification_id=VERIFICATION,
+-         preflight_commit=proof['commit'],created_unix=time.time(),source_tar_sha=sha(report/'source.tar'),
+-         lineage_sha=sha(r/'provenance/lineage.json'),mode='Continuation only from parent step 600. Inherited preflight.',
+-         alpha=ALPHA,refresh=200)
+-    GATE.parent.mkdir(parents=True,exist_ok=True)
+-    with GATE.open('x') as out:json.dump(gate,out,indent=2)
+-    approved(r,cfg)
+-    for d in (report,r/'provenance'):shutil.copyfile(GATE,d/'approval.json')
+-    return code
+--- a/operations/cutover.py
++++ /dev/null
+@@ -1,19 +0,0 @@
+-"""Explicit, single-use recovery of the pinned step-600 checkpoint."""
+-import sys,socket
+-from bridge import plan,fresh,check_code,clean_boundary,STORE
+-from pipeline import continue_training
+-from run import free_gpus
+-from tips.lineage import ensure,CHILD_ID,CUT,read
+-def preview():
+-    fresh()
+-    clean_boundary()
+-    cfg,resolved=plan()
+-    ensure(read(STORE/'verified.json')['files']['checkpoints']['commit.json'],'copy receipt')
+-    with socket.socket() as sock:sock.bind(('127.0.0.1',18761))
+-    free_gpus()
+-    print('READY',CHILD_ID,CUT,cfg['commit'],flush=True)
+-    return cfg['commit']
+-if __name__=='__main__':
+-    code=preview()
+-    if sys.argv[1:]==['--resume-600',code]:continue_training(code)
+-    elif sys.argv[1:]!=['--preview']:raise SystemExit('Expected --preview or --resume-600 COMMIT')
+--- a/operations/equal_work.py
++++ /dev/null
+@@ -1,48 +0,0 @@
+-"""Short identical-work hardware diagnostic in the exclusive handoff gap.
+-No model, distributed initialization, training state or decoding RNG is involved.
+-"""
+-import json,subprocess,time,sys,statistics
+-from pathlib import Path
+-
+-def device_samples():
+-    raw=subprocess.check_output(['nvidia-smi','--query-gpu=index,utilization.gpu,memory.used,clocks.sm',
+-        '--format=csv,noheader,nounits'],text=True)
+-    return [r.split(', ') for r in raw.strip().splitlines()]
+-
+-def profile():
+-    idle=[device_samples()]
+-    time.sleep(1)
+-    idle.append(device_samples())
+-    import torch
+-    if torch.cuda.device_count()!=8:raise ValueError('unexpected allocation')
+-    contexts=[]
+-    for i in range(8):
+-        with torch.cuda.device(i):
+-            a=torch.full((4096,4096),.03125,device='cuda',dtype=torch.bfloat16)
+-            b=torch.full_like(a,.0625)
+-            c=torch.empty_like(a)
+-            for j in range(12):torch.mm(a,b,out=c)
+-            torch.cuda.synchronize()
+-            contexts.append((a,b,c))
+-    elapsed=[[] for _ in contexts]
+-    for repeat in range(5):
+-        timers={}
+-        for k in range(8):
+-            i=(k+3*repeat)%8
+-            with torch.cuda.device(i):
+-                a,b,c=contexts[i]
+-                start,end=torch.cuda.Event(enable_timing=True),torch.cuda.Event(enable_timing=True)
+-                start.record()
+-                for j in range(192):torch.mm(a,b,out=c)
+-                end.record()
+-                timers[i]=start,end
+-        for i,(a,b) in timers.items():
+-            b.synchronize()
+-            elapsed[i].append(a.elapsed_time(b))
+-            if contexts[i][-1][0,0].item()!=8:raise ValueError('invalid GEMM output')
+-    med=[statistics.median(r) for r in elapsed]
+-    others=statistics.median(med[i] for i in [0,1,4,5,6,7])
+-    return dict(n=4096,dtype='bf16',matmuls=192,repeats=5,idle_device_counters=idle,
+-                elapsed_ms=elapsed,median_ms=med,relative_to_other_six=[x/others for x in med],
+-                note='Per-rank compute comparison only. Shared physical counters do not prove the cause.')
+-if __name__=='__main__':print(json.dumps(profile()),flush=True)
+--- a/operations/pipeline.py
++++ b/operations/pipeline.py
+@@ -4,14 +4,51 @@
+ from run import check_assets,free_gpus,git_version
+ from serve import start_service,health,close
+ from results import (ROOT,read,write,require,sha,evaldir,evaluation,OLD,summarize,compare,phase_stats)
+-from tips.limits import ALPHA
+-from tips.lineage import FIRST,PARENT,CHILD,CUT,CHILD_ID,ensure,no_unresolved_updates
+-from ranks import save as rank_stats
+-from throughput import performance
++from tips.limits import ALPHA,approved
+ 
+ def git(*args):
+     env=dict(os.environ,GIT_CONFIG_GLOBAL='/dev/null',GIT_CONFIG_NOSYSTEM='1')
+     return subprocess.check_output(['git',*args],env=env,text=True).strip()
++
++def authorize(v,r,report):
++    proof=read(v/'verification.json')
++    cfg=read(ROOT/'configs/production.json')
++    cfg.update(commit=git_version(),assets=sha(ROOT/'configs/assets.lock.json'))
++    require(proof['run_id']==v.name and proof['passed'] and proof['assets']==cfg['assets'] and
++            proof['distinct_prompts']==192 and proof['packing']['passed'] and
++            [s['version'] for s in proof['steps']]==[0,0,2] and proof['steps'][-1]['parameter_probe']>0 and
++            [s['step'] for s in proof['checkpoints']]==[2,3] and len(proof['phases'])==2,'incomplete proof')
++    require(read(ROOT/'runs'/('retriever_'+v.name)/'progress.json')['stage']=='awaiting_evidence_check',
++            'preflight controller incomplete')
++    require((cfg['mode'],cfg['alpha'],cfg['refresh'],cfg['updates'],cfg['prompts'],cfg['rollouts'],
++             cfg['micro_per_gpu'],cfg['save_every'])==('formal',ALPHA,200,1005,64,5,2,50),'formal recipe')
++    git('diff','--exit-code',proof['commit'],cfg['commit'],'--','.',':(exclude)operations/**',':(exclude)support/diagnose_e3.py',':(exclude)*.md')
++    check_assets()
++    free_gpus()
++    require(shutil.disk_usage(ROOT).free>1250*2**30,'insufficient checkpoint headroom')
++    _,baseline=evaluation(OLD)
++    write(report/'baseline.json',baseline)
++    scorer=Path('verl/utils/reward_score/qa_em.py')
++    write(report/'scorers.json',dict(archived_copy_sha=sha(ROOT.parent/'search_agent_rl/.deps/Search-R1-route-a1'/scorer),
++                                    tips_sha=sha(ROOT/'vendor'/scorer),runtime_identity_proven=False))
++    git('archive','--format=tar','--output='+str(report/'source.tar'),cfg['commit'])
++    for src in (ROOT/'configs/assets.lock.json',ROOT/'configs/eval480.json',ROOT/'configs/production.json',
++                v/'verification.json',ROOT/'reports/verification_cpu_v2.log'):
++        shutil.copyfile(src,report/src.name)
++    first=ROOT/'runs'/'retriever_verify_b64_20261212_v1'/'dense_cpu_failure.json'
++    if first.is_file():
++        shutil.copyfile(first,report/'initial_preflight_memory_guard.json')
++    gate=dict(formal_id=r.name,passed=True,tests=proof['tests'],commit=cfg['commit'],assets=cfg['assets'],
++          production_sha=sha(ROOT/'configs/production.json'),verification_sha=sha(v/'verification.json'),
++          verification_id=v.name,preflight_commit=proof['commit'],created_unix=time.time(),
++          source_tar_sha=sha(report/'source.tar'),mode='Base only, single formal run, final fixed 480',
++          alpha=ALPHA,refresh=200)
++    path=ROOT/'reports/authorization'/f'{r.name}.json'
++    path.parent.mkdir(parents=True,exist_ok=True)
++    with path.open('x') as f:json.dump(gate,f,indent=2)
++    approved(r,cfg)
++    shutil.copyfile(path,report/'approval.json')
++    return cfg['commit']
+ 
+ def final_check(r,rows,code):
+     require(len(rows)==1005 and not (r/'STOP_REASON.json').exists() and
+@@ -24,17 +61,9 @@
+                 x['trajectories']==320 and x['alpha']==ALPHA and x['teacher']['version']==(i-1)//200*200
+                 and x['next_teacher']==i//200*200 and not x.get('stop_reason'),'incomplete schedule')
+         if i%50==0 or i%335==0:
+-            md=read((FIRST if i<=100 else PARENT if i<CUT else r)/'checkpoints'/str(i)/'commit.json')
++            md=read(r/'checkpoints'/str(i)/'commit.json')
+             require(md['step']==i and md['teacher']==x['next_teacher'] and
+                     sorted(u['rank'] for u in md['ranks'])==list(range(8)),'checkpoint mismatch')
+-    no_unresolved_updates(r,1005)
+-    for x in rows[CUT:]:
+-        require('contrast_groups' in x and (r/f"performance/after_adam_{x['step']}.json").exists(),
+-                'missing eight-rank record')
+-    for step in (CUT+1,CUT+2):
+-        receipt=read(r/'performance'/f'validated_{step}.json')
+-        require(receipt['step']==step and receipt['before_optimizer'] and len(receipt['ranks'])==8,
+-                'missing probability audit')
+     require(read(r/'exports/1005/source.json')['step']==1005,'final export')
+ 
+ def idle():
+@@ -45,12 +74,13 @@
+         time.sleep(5)
+     raise RuntimeError('no available evaluation GPU')
+ 
+-def continue_training(code):
+-    from bridge import fresh,prepare,SERVICE,REPORT,HANDOFF,check_code
+-    require(code==check_code(),'continuation code changed')
+-    free_gpus()
+-    fresh()
+-    fid,r,d,report=CHILD_ID,CHILD,SERVICE,REPORT
++def main(vid,fid):
++    require(os.getcwd()==str(ROOT) and __debug__ and re.fullmatch('verify_[A-Za-z0-9_-]+',vid)
++            and re.fullmatch('tips_grpo_b64_[A-Za-z0-9_-]+',fid),'wrong target')
++    v,r=[ROOT/'runs'/k for k in (vid,fid)]
++    d=ROOT/'runs'/('retriever_'+fid)
++    report=ROOT/'reports/operations'/fid
++    require(not any(path.exists() for path in [r,d,evaldir(r),report]),'fresh ID required')
+     report.mkdir(parents=True)
+     service=trainer=None
+     rows=[]
+@@ -69,15 +99,10 @@
+             if (x['step']%50==0 or x['step']%335==0) and 'checkpoint_s' not in x:break
+             rows.append(x)
+             note('training',latest=phase_stats([x]),teacher=x['teacher']['version'],trainer=trainer.pid)
+-            if len(rows)%25==0 or len(rows) in (601,602,603,608,610,801,802,1001,1002):
+-                summarize(r,rows)
+-                rank_stats(r,r/'analysis')
+-                performance(r,len(rows))
++            if len(rows)%25==0 or len(rows) in (1,2,5):summarize(r,rows)
+     try:
+-        note('importing_committed_checkpoint',source=PARENT.name,checkpoint=CUT)
+-        prepare(code)
+-        rows.extend(read(r/f'transactions/{i}.json') for i in range(1,CUT+1))
+-        free_gpus()
++        note('checking_evidence')
++        code=authorize(v,r,report)
+         d.mkdir()
+         note('loading_retriever',commit=code)
+         service=start_service(d)
+@@ -86,24 +111,23 @@
+             if service.poll() is not None:raise RuntimeError('retriever failed to start')
+             if (d/'dense_cpu_ready.json').exists():
+                 time.sleep(2)
+-                live=health()
+-                require(live['pid']==service.pid and live['replay']['passed'] and live['replay']['serial_parallel_identical']
+-                        and live['replay']['queries']==280 and live['replay']['documents']==840
+-                        and live['replay']==read(d/'retrieval_validation.json'),'retrieval replay')
+-                note('validated_retrieval',service=service.pid,replay=live['replay'])
+-                for name in ('mirror.json','retrieval_validation.json','dense_cpu_ready.json'):
+-                    shutil.copyfile(d/name,r/'provenance'/name)
++                require(health()['pid']==service.pid,'wrong retriever')
+                 break
+             time.sleep(1)
+         else:raise TimeoutError('retriever start')
+-        trainer=subprocess.Popen([sys.executable,'-Bu','run.py','formal',fid,'--service',d.name,'--resume',str(CUT)],
++        trainer=subprocess.Popen([sys.executable,'-Bu','run.py','formal',fid,'--service',d.name],
+             cwd=ROOT,env=dict(os.environ,CUDA_VISIBLE_DEVICES='',TIPS_FORMAL_APPROVAL=fid),
+             stdin=subprocess.DEVNULL)
+-        note('restoring_checkpoint',trainer=trainer.pid,service=service.pid,checkpoint=CUT)
++        note('initializing_official_base',trainer=trainer.pid,service=service.pid)
+         # Hard correctness checks and stop rules run synchronously in the trainer.
+         # Analysis I/O issues must not interrupt an in-flight optimizer transaction.
++        copied=False
+         while trainer.poll() is None:
+             try:
++                if (r/'config.json').is_file() and not copied:
++                    shutil.copytree(report,r/'provenance',ignore=shutil.ignore_patterns('events.jsonl','status.json','*.writing'),
++                                    dirs_exist_ok=True)
++                    copied=True
+                 collect()
+             except Exception:
+                 traceback.print_exc()
+@@ -114,8 +138,8 @@
+         final_check(r,rows,code)
+         note('trained',checkpoint_sha=sha(r/'checkpoints/1005/commit.json'))
+         summary=summarize(r,rows)
+-        rank_stats(r,r/'analysis')
+-        performance(r,len(rows))
++        if not copied:
++            shutil.copytree(report,r/'provenance',dirs_exist_ok=True)
+         check_assets()
+         require(service.poll() is None and health()['pid']==service.pid,'retriever unavailable')
+         gpu=idle()
+@@ -135,9 +159,9 @@
+         stop=r/'STOP_REASON.json'
+         reason=read(stop).get('stop_reason') if stop.exists() else str(e)[:450]
+         note('stopped',reason=reason,automatic_retries=0)
+-        if rows and (r/'resources.jsonl').is_file():summarize(r,rows)
++        if rows:summarize(r,rows)
+         raise
+     finally:
+         if service:close(service)
+ 
+-if __name__=='__main__':raise SystemExit('Use the guarded operations/cutover.py entry point only.')
++if __name__=='__main__':main(*sys.argv[1:])
+--- a/operations/ranks.py
++++ /dev/null
+@@ -1,83 +0,0 @@
+-"""Report observed stragglers. No remapping of sampling streams or device allocation."""
+-import json
+-import sys
+-from collections import Counter,defaultdict
+-from pathlib import Path
+-from statistics import mean
+-from results import ROOT,read,write,table
+-
+-def old_samples(run):
+-    # Complete measurements only. Use transaction mtimes as the step boundaries.
+-    logs=sorted(run.glob('attempts/*/train.log'))
+-    data=defaultdict(list)
+-    end=read(run/'latest.json')['step']
+-    ts={i:(run/f'transactions/{i}.json').stat().st_mtime for i in range(1,end+1)}
+-    for log in logs:
+-        with log.open('rb') as inp:
+-            for line in inp:
+-                if b'A1_CUDA_PROCESS_METRICS {' not in line:continue
+-                try:
+-                    row=json.loads(b'{'+line.split(b'A1_CUDA_PROCESS_METRICS {',1)[-1])
+-                    if row['phase'] in ('After entering rollout sharding manager','After rollout generation'):
+-                        data[int(row['logical_gpu'])].append((row['timestamp_unix'],row['phase']))
+-                except (KeyError,ValueError):continue
+-    for i in range(2,end+1):
+-        step=[]
+-        for rank in range(8):
+-            obs=[(t,k) for t,k in data[rank] if ts[i-1]<t<=ts[i]]
+-            if len(obs)!=6 or any(k!=('After entering rollout sharding manager' if j%2==0
+-                                      else 'After rollout generation') for j,(_,k) in enumerate(obs)):break
+-            step.append([dict(gen_end=obs[2*j+1][0],gen_s=obs[2*j+1][0]-obs[2*j][0]) for j in range(3)])
+-        if len(step)==8:yield i,step
+-
+-def new_samples(run):
+-    data=defaultdict(lambda:defaultdict(list))
+-    for p in (run/'performance').glob('rank*.jsonl'):
+-        with p.open() as f:
+-            for line in f:
+-                if not line.endswith('\n'):continue
+-                x=json.loads(line)
+-                if x['kind']=='turn':data[x['step']][x['rank']].append(x)
+-    for i in sorted(data):
+-        step=[data[i][rank] for rank in range(8)]
+-        if len(set(map(len,step)))==1 and step[0]:
+-            yield i,step
+-
+-def report(samples):
+-    records=[]
+-    for i,group in samples:
+-        for j,turn in enumerate(zip(*group)):
+-            slow=max(range(8),key=lambda g:turn[g]['gen_end'])
+-            for g,x in enumerate(turn):
+-                records.append(dict(step=i,turn=j,rank=g,seconds=x['gen_s'],
+-                                    last=g==slow,lag_s=turn[slow]['gen_end']-x['gen_end'],
+-                                    rows=x.get('rows'),tokens=x.get('tokens'),max_tokens=x.get('max_tokens'),
+-                                    post_s=x.get('post_s'),shadow_s=x.get('shadow_s')))
+-    if not records:return {},[]
+-    summary=dict(steps=sorted(set(x['step'] for x in records)),turns=len(records)//8,
+-                 last_counts=dict(Counter(x['rank'] for x in records if x['last'])),per_rank={})
+-    for g in range(8):
+-        xs=[x for x in records if x['rank']==g]
+-        d={k:mean(x[k] for x in xs) for k in ('seconds','lag_s','rows','tokens','max_tokens','post_s','shadow_s')
+-           if xs[0][k] is not None}
+-        d['mean_generation_s_per_step']=sum(x['seconds'] for x in xs)/len(summary['steps'])
+-        if d.get('tokens'):d['raw_tokens_per_second']=d['tokens']/d['seconds']
+-        summary['per_rank'][g]=d
+-    return summary,records
+-
+-def save(run,out,old=False):
+-    samples=list(old_samples(run) if old else new_samples(run))
+-    summary,rows=report(samples)
+-    if not rows:raise RuntimeError('no complete eight-rank data')
+-    recent,_=report(samples[-15:])
+-    write(out/'rank_summary.json',dict(all=summary,recent=recent))
+-    table(out/'rank_times.csv',rows)
+-    return recent
+-
+-if __name__=='__main__':
+-    if sys.argv[1]=='parent':
+-        run=ROOT.parent/'tips_search_r1/runs'/'tips_grpo_b64_20261212_v1'
+-        print(json.dumps(save(run,ROOT/'reports',True)))
+-    else:
+-        run=ROOT/'runs'/sys.argv[1]
+-        print(json.dumps(save(run,run/'analysis')))
+--- a/operations/replay608.py
++++ /dev/null
+@@ -1,58 +0,0 @@
+-"""Reconstruct the *monitor* at unit PPO ratio. No model, generation or optimizer."""
+-import json,os,statistics
+-from pathlib import Path
+-from unittest.mock import patch
+-import torch
+-from pin import ROOT,sha
+-from tips.lineage import PARENT,read,ensure,stopped_source
+-from tips.probe import observe
+-from tips.rank_metrics import PRE,local,merge,contrast_count
+-from results import write
+-
+-def audit():
+-    stopped_source()
+-    rows=read(PARENT/'turns/608.json')
+-    x=read(PARENT/'transactions/608.json')
+-    seen=contrast_count(rows)
+-    ensure(len(rows)==320 and seen==2 and x['actor']['actor/tips_pg_change']==0,'source batch changed')
+-    hist=[]
+-    for i in (101,102):
+-        data=[[v for v in map(json.loads,(PARENT/f'probe_rank{j}.jsonl').read_text().splitlines())
+-               if v['step']==i] for j in range(8)]
+-        vals=[statistics.mean(q['max_pg_change'] for q in items) for items in data]
+-        reported=read(PARENT/f'transactions/{i}.json')['actor']['actor/tips_pg_change']
+-        ensure([len(row) for row in data]==[20]*8 and abs(vals[0]-reported)<1.e-16 and
+-               abs(statistics.mean(vals)-reported)>1.e-16,'historical probe evidence')
+-        hist.append(dict(step=i,logged=reported,rank0=vals[0],eight=statistics.mean(vals)))
+-    ranks=[]
+-    with patch.dict(os.environ,TIPS_MODE='monitor_replay',TIPS_RESUME='0'):
+-        for rank in range(8):
+-            obs={}
+-            for i in range(rank*40,(rank+1)*40,2):
+-                pair=rows[i:i+2]
+-                width=max(e['end'] for row in pair for e in row['events'])
+-                adv=torch.zeros(2,width)
+-                bonus=torch.zeros_like(adv)
+-                mask=torch.zeros_like(adv)
+-                for j,row in enumerate(pair):
+-                    for e in row['events']:
+-                        k=slice(e['start'],e['end'])
+-                        adv[j,k]=e['advantage']
+-                        bonus[j,k]=e['process_advantage']
+-                        mask[j,k]=1
+-                old=torch.zeros_like(adv)
+-                observe(608,obs,old,old,adv,bonus,mask,.2,20)
+-            # Constant probe inputs only. No inference about the missing actual ratios.
+-            for k in ['pg_clipfrac','pg_loss','ppo_kl','entropy_loss']:obs['actor/'+k]=[0.]*20
+-            obs.update({'actor/kl_loss':0.,'actor/kl_coef':.001})
+-            ranks.append(local(608,rank,obs,PRE))
+-    merged=merge(ranks,PRE,608,True)
+-    ensure(ranks[0]['changed']==0 and merged['actor/tips_pg_change']>0,'rank aggregation failed')
+-    return dict(passed=True,step=608,source=PARENT.name,turns_sha=sha(PARENT/'turns/608.json'),
+-        mode='Stored advantages and action masks, synthetic unit PPO ratio. Actual old per-rank gradients unavailable.',
+-        archived=hist,contrast_groups=seen,unit_ratio_changed=[v['changed'] for v in ranks],
+-        unit_ratio_global=merged['actor/tips_pg_change'])
+-if __name__=='__main__':
+-    d=audit()
+-    write(ROOT/'reports/probe_replay.json',d)
+-    print(json.dumps(d))
+--- a/operations/results.py
++++ b/operations/results.py
+@@ -28,7 +28,7 @@
+     if not rows:return
+     tmp=path.with_suffix('.writing')
+     with tmp.open('w',newline='') as f:
+-        w=csv.DictWriter(f,fieldnames=list(dict.fromkeys(k for row in rows for k in row)))
++        w=csv.DictWriter(f,fieldnames=list(rows[0]))
+         w.writeheader()
+         w.writerows(rows)
+     tmp.replace(path)
+@@ -99,13 +99,6 @@
+         for k in ('allocated','reserved'):
+             v='gpu_'+k+'_gib'
+             maxima[v]=max(maxima[v],g['peak_'+k+'_bytes']/GIB)
+-    lineage=run/'provenance/lineage.json'
+-    if lineage.is_file():
+-        from tips.lineage import PARENT,FIRST,CHILD
+-        parent=resources(PARENT if run==CHILD else FIRST)
+-        for key,value in parent.items():
+-            if key in ('sampling_seconds','failcnt_change'):maxima[key]+=value
+-            else:maxima[key]=max(maxima[key],value)
+     return dict(maxima)
+ 
+ def summarize(run,rows):
+@@ -177,8 +170,6 @@
+ 
+ 运行编号 {run.name}。从 Qwen2.5-3B Base 开始，共 1,005 次更新，每次 64 个训练问题，每题 5 条轨迹。α 固定为 0.015662371410197457。每 200 次更新后切换同源冻结教师。终局 EM 采用原 GRPO 处理，过程信用按题目和实际执行检索的次序在同组内中心化，仅进入相应模型动作段。
+ 
+-第 1–100 步来自 tips_grpo_b64_20261212_v1，101–600 步来自 tips_grpo_b64_20261213_c100。原运行的第 608 步已执行优化器更新，在仅取首卡的梯度检测中停训。旧 601–608 的记录均保留在原目录，不计入本条训练轨迹。续训从第 600 步检查点恢复，重走 601–608。自第 601 步起，监控汇总八卡的策略梯度变化并逐卡检查优化器计数。早期局部梯度探针与新监控的统计范围不同。各阶段原始记录见 provenance 下的 lineage.json 与 prior_lineage.json，资源峰值含历史尝试。第 101 步起优化了多轮概率计算、检索并发、语料读取与冻结教师缓存。
+-
+ ## 固定 480 题的结果
+ 
+ | 第 1,005 步 | 答对 | EM | 平均实际检索次数 | 零检索率 |
+--- a/operations/stage600.py
++++ /dev/null
+@@ -1,66 +0,0 @@
+-"""Stage the only authorized parent snapshot. No source writes or parameter conversion."""
+-import json,os,hashlib,time
+-from pin import ROOT,sha
+-from pathlib import Path
+-SOURCE=ROOT.parent/'tips_search_r1_perf/runs/tips_grpo_b64_20261213_c100'
+-STORE=ROOT/'reports/import600'
+-CHECKPOINT='44bcfd433f961271c43e1992e348b02b2f7708f348cf2dfa4a2434e6c67989b8'
+-def copy(src,out,h):
+-    d=hashlib.sha256()
+-    with src.open('rb') as a,out.open('xb') as b:
+-        while chunk:=a.read(8*1024**2):
+-            d.update(chunk)
+-            if b.write(chunk)!=len(chunk):raise IOError('short copy')
+-        b.flush()
+-        os.fsync(b.fileno())
+-        os.posix_fadvise(b.fileno(),0,0,os.POSIX_FADV_DONTNEED)
+-    if d.hexdigest()!=h or sha(out)!=h:raise RuntimeError('digest mismatch '+out.name)
+-    with out.open('rb') as f:os.posix_fadvise(f.fileno(),0,0,os.POSIX_FADV_DONTNEED)
+-    print('verified',out.name,out.stat().st_size,flush=True)
+-def expected(root):
+-    md=root/'checkpoints/600/commit.json'
+-    if sha(md)!=CHECKPOINT:raise ValueError('unrecognized checkpoint')
+-    c=json.loads(md.read_text())
+-    teacher=root/'exports/600/source.json'
+-    if sha(teacher)!=c['teacher_sha']:raise ValueError('unrecognized teacher')
+-    s=json.loads(teacher.read_text())
+-    if not (s['config']==sha(SOURCE/'config.json')==c['config'] and
+-            c['step']==c['teacher']==s['step']==600 and s['source']=='updated_actor'):
+-        raise ValueError('source metadata')
+-    ranks={f"rank{x['rank']}.pt":x['digest'] for x in c['ranks'] if x['adam_steps']==[600]}
+-    if set(ranks)!={f'rank{i}.pt' for i in range(8)}:raise ValueError('Adam counters')
+-    return {'checkpoints':dict(ranks,**{'driver.pt':c['driver'],'commit.json':CHECKPOINT}),
+-        'exports':dict(s['files'],**{'source.json':c['teacher_sha']})}
+-def stage():
+-    files=expected(SOURCE)
+-    stats={}
+-    for kind,items in files.items():
+-        src=SOURCE/kind/'600'
+-        dst=STORE/kind/'600'
+-        dst.mkdir(parents=True)
+-        if {p.name for p in src.iterdir()}!=set(items):raise ValueError('file list')
+-        for name,digest in items.items():
+-            p=src/name
+-            if p.is_symlink() or not p.is_file() or p.parent!=src:raise ValueError('unexpected input')
+-            copy(p,dst/name,digest)
+-            st=(dst/name).stat()
+-            stats[kind+'/'+name]=[st.st_ino,st.st_size,st.st_mtime_ns]
+-    if expected(STORE)!=files:raise ValueError('changed during copy')
+-    with (STORE/'verified.json').open('x') as out:
+-        json.dump(dict(source=str(SOURCE),files=files,stats=stats,time=time.time()),out,indent=2)
+-    print('STAGING_COMPLETE',flush=True)
+-def attach(run):
+-    verified=json.loads((STORE/'verified.json').read_text())
+-    if not verified['files']==expected(STORE)==expected(SOURCE):raise ValueError('staged digest manifest')
+-    for kind,items in verified['files'].items():
+-        src=STORE/kind/'600'
+-        for name in items:
+-            p=src/name
+-            st=p.stat()
+-            if p.is_symlink() or verified['stats'][kind+'/'+name]!=[st.st_ino,st.st_size,st.st_mtime_ns]:
+-                raise ValueError('staged file changed')
+-        if (run/kind/'600').exists():raise FileExistsError(kind)
+-    for kind in verified['files']:
+-        (STORE/kind/'600').rename(run/kind/'600')
+-    if expected(run)!=verified['files']:raise ValueError('invalid import')
+-if __name__=='__main__':stage()
+--- a/operations/status.py
++++ b/operations/status.py
+@@ -35,7 +35,6 @@
+               'queries',latest['queries'],'valid fraction',latest['valid_query_ratio'],
+               'zero-search',latest['zero_search_fraction'],'grad',latest['actor']['actor/grad_norm'],
+               'parameter change',latest['actor']['actor/param_probe_delta'],'flags',latest['alerts'])
+-        w=[x for x in w if x['step']>=603]
+         if len(w)>1 and i<1005 and event['stage']=='training':
+             elapsed=(r/f'transactions/{i}.json').stat().st_mtime-(r/f'transactions/{w[0]["step"]}.json').stat().st_mtime
+             print('recent seconds/update',round(elapsed/(len(w)-1),2),'rough remaining hours',
+--- a/operations/throughput.py
++++ /dev/null
+@@ -1,55 +0,0 @@
+-"""Summarize the actual handoff and subsequent timings. Does not control training."""
+-import json
+-from statistics import mean,median
+-from tips.lineage import PARENT,CHILD,CUT
+-from results import ROOT,read,write
+-
+-def timing(r,steps):
+-    if not steps:return None
+-    def path(i):return r/f'transactions/{i}.json'
+-    rows=[read(path(i)) for i in steps]
+-    seconds=[path(i).stat().st_mtime-path(i-1).stat().st_mtime for i in steps]
+-    extra=[x.get('checkpoint_s',0.)+x.get('export_s',0.) for x in rows]
+-    regular=[s-over for s,over in zip(seconds,extra)]
+-    return dict(first=steps[0],last=steps[-1],updates=len(rows),mean_wall_s=mean(seconds),
+-            mean_excluding_checkpoint_and_export_s=mean(regular),median_s=median(regular),
+-            generation_s=mean(x['timings']['gen'] for x in rows),
+-            old_prob_s=mean(x['timings']['old_log_prob'] for x in rows),
+-            actor_s=mean(x['timings']['update_actor'] for x in rows),
+-            teacher_s=mean(x['teacher_wall_s'] for x in rows),
+-            query_count=mean(x['queries'] for x in rows),policy_tokens=mean(x['policy_tokens'] for x in rows),
+-            observation_tokens=mean(x['obs_tokens'] for x in rows),
+-            teacher_load_s=mean(x['teacher'].get('load_s',0) for x in rows) if 'load_s' in rows[0]['teacher'] else None,
+-            teacher_verify_s=mean(x['teacher']['verify_s'] for x in rows),
+-            teacher_host_hits=sum(int(x['teacher'].get('host_cache_hit',False)) for x in rows))
+-
+-def performance(r,last):
+-    out=r/'analysis'
+-    old=timing(PARENT,list(range(CUT-20,CUT)))
+-    new=timing(r,list(range(max(CUT+3,last-19),last+1)))
+-    receipts=[]
+-    for step in (601,602):
+-        if last<step:continue
+-        x=read(r/'performance'/f'validated_{step}.json')
+-        records=[]
+-        for rank in range(8):
+-            with (r/f'probe_rank{rank}.jsonl').open() as f:
+-                records.extend(row for row in (json.loads(s) for s in f if s.endswith('\n')) if row['step']==step)
+-        receipts.append(dict(step=step,shadow=x['shadow'],ranks=len(x['ranks']),
+-          max_final_error=max(z['max_error'] for z in x['ranks']),
+-          per_rank_shadow_s=[z['shadow_seconds'] for z in x['ranks']],
+-          microbatches=len(records),excluded_gradient_nonzero=sum(z['excluded_nonzero'] for z in records),
+-          nonzero_credits=sum(z['nonzero'] for z in records)))
+-    diag=read(PARENT.parents[1]/'reports/cutover/equal_work.json')
+-    recent=read(out/'rank_summary.json')['recent']
+-    cp=read(r/'restored_600.json')
+-    report=dict(through_step=last,parent=PARENT.name,restored=cp,
+-       historical_matched_compute_ratio=diag['relative_to_other_six'],last_rank_counts=recent['last_counts'],
+-       parent_timing=old,continuation_timing=new,probability_checks=receipts,
+-       retrieval=read(r/'provenance/retrieval_validation.json'),
+-       caveat='First two updates are protocol checks. Windows have different examples, lengths and platform load.')
+-    if new is not None and new['updates']>=5:
+-        k='mean_excluding_checkpoint_and_export_s'
+-        report['descriptive_throughput_ratio']=old[k]/new[k]
+-        report['hours_at_recent_speed_excluding_eval']=new['mean_wall_s']*(1005-last)/3600
+-    write(out/'performance.json',report)
+--- a/support/dense_cpu_server.py
++++ b/support/dense_cpu_server.py
+@@ -17,15 +17,23 @@
+ def memory():return int(CUR.read_text()),int(LIMIT.read_text())
+ def save(name,obj):
+     p=OUT/name;t=p.with_suffix('.tmp');t.write_text(json.dumps(obj,indent=2)+'\n');t.replace(p)
+-from local_corpus import stage,validate
+-from concurrent.futures import ThreadPoolExecutor
++class Corpus:
++    def __init__(self):
++        self.file=CORPUS.open('rb');self.offset_file=Path(str(CORPUS)+'.offsets.u64').open('rb')
++        self.offsets=mmap.mmap(self.offset_file.fileno(),0,access=mmap.ACCESS_READ)
++        self.count=len(self.offsets)//8
++    def get(self,idx):
++        if not 0<=idx<self.count:raise IndexError(idx)
++        off=struct.unpack_from('<Q',self.offsets,idx*8)[0];self.file.seek(off)
++        row=json.loads(self.file.readline())
++        assert int(row['id'])==idx,(idx,row.get('id'))
++        return row
+ def main():
+     assert os.getenv('CUDA_VISIBLE_DEVICES')=='','CPU retriever must hide all GPUs'
+     for p in [INDEX.parent/'download_manifest.json',MODEL/'download_manifest.json']:
+         m=json.loads(p.read_text());assert m.get('status')=='done',(str(p),m.get('status'))
+     # Refuse loading if the current working set plus index and reserve cannot fit.
+ 
+-    corpus,mirror=stage(OUT)
+     current,limit=memory();estimated=INDEX.stat().st_size*1.10+3*GIB
+     assert current+estimated+32*GIB<limit,{'current':current,'index_estimate':estimated,'limit':limit,'reserve':32*GIB}
+     threshold=limit-32*GIB;stop=threading.Event();peak=[current]
+@@ -47,50 +55,20 @@
+     torch.set_num_threads(8);torch.set_num_interop_threads(2);faiss.omp_set_num_threads(8)
+     loaded=time.monotonic();print('DENSE_INDEX_LOADING',INDEX,flush=True)
+     index=faiss.read_index(str(INDEX))
++    corpus=Corpus()
+     assert index.d==768 and index.ntotal==corpus.count
+     assert hasattr(index,'hnsw') and index.hnsw.nb_neighbors(1)==64
+     assert index.metric_type==faiss.METRIC_INNER_PRODUCT
+     tok=AutoTokenizer.from_pretrained(MODEL,local_files_only=True)
+     model=AutoModel.from_pretrained(MODEL,local_files_only=True).to('cpu').eval()
+     assert all(p.device.type=='cpu' for p in model.parameters())
+-    # Each worker keeps the original intra-op budget and batch shape. Neither
+-    # tokenizer nor corpus handles are used concurrently across workers.
+-    def pool_init():
+-        torch.set_num_threads(8)
+-        faiss.omp_set_num_threads(8)
+-    pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='e5',initializer=pool_init)
+-    def encode_search(batch,k):
+-        with torch.inference_mode():
+-            hidden=model(**batch).last_hidden_state;mask=batch['attention_mask'].unsqueeze(-1)
+-            emb=(hidden*mask).sum(1)/mask.sum(1).clamp(min=1)
+-            emb=torch.nn.functional.normalize(emb,p=2,dim=1).float().numpy()
+-            return index.search(emb,k)
+-    def search(queries,k,return_scores,workers):
+-        t=time.monotonic()
+-        batches=[tok(['query: '+q for q in queries[start:start+16]],padding=True,truncation=True,
+-                max_length=256,return_tensors='pt') for start in range(0,len(queries),16)]
+-        t1=time.monotonic()
+-        if workers==2:
+-            pending=[pool.submit(encode_search,b,k) for b in batches]
+-            neighbors=[p.result() for p in pending]
+-        else:
+-            neighbors=[encode_search(b,k) for b in batches]
+-        t2=time.monotonic()
+-        result=corpus.documents(neighbors,return_scores)
+-        t3=time.monotonic()
+-        return result,dict(tokenize_s=t1-t,encode_and_search_s=t2-t1,read_wiki_s=t3-t2,total_s=t3-t,
+-                           query_count=len(queries),workers=workers)
+-    parent=ROOT/'tips_search_r1/runs'/'tips_grpo_b64_20261212_v1'
+-    validation=validate(search,parent)
+-    save('retrieval_validation.json',validation)
+-    workers=validation['chosen_workers']
+     ready={'status':'ready','pid':os.getpid(),'model':str(MODEL),'index':str(INDEX),
+         'index_type':type(index).__name__,'dimension':index.d,'documents':index.ntotal,
+         'hnsw_upper_layer_neighbors':index.hnsw.nb_neighbors(1),
+         'hnsw_base_layer_neighbors':index.hnsw.nb_neighbors(0),'ef_search':index.hnsw.efSearch,
+         'metric':'inner_product','encoder_device':'cpu','encoder_dtype':'float32',
+         'query_prefix':'query: ','pooling':'attention-mask mean, L2 normalized','query_max_length':256,
+-        'torch_threads':8,'faiss_threads':8,'workers':workers,'wiki_mirror':mirror,'replay':validation,'load_seconds':time.monotonic()-loaded,
++        'torch_threads':8,'faiss_threads':8,'load_seconds':time.monotonic()-loaded,
+         'cgroup_limit_bytes':limit,'reserve_bytes':32*GIB,'peak_cgroup_bytes_during_load':peak[0],
+         'endpoint':'http://127.0.0.1:18761/retrieve'}
+     save('dense_cpu_ready.json',ready);print('DENSE_CPU_READY',json.dumps(ready),flush=True)
+@@ -102,17 +80,20 @@
+     @app.get('/health')
+     def health():return ready
+     @app.post('/retrieve')
+-    async def retrieve(req:Request):
++    def retrieve(req:Request):
+         k=req.topk or 3
+         if not 1<=k<=10 or len(req.queries)>512:raise HTTPException(400,'topk must be 1..10; at most 512 queries')
+-        with lock:
+-            result,timing=search(req.queries,k,req.return_scores,workers)
+-            with (OUT/'latencies.jsonl').open('a') as out:
+-                out.write(json.dumps(dict(timing,at=time.time()))+'\n')
+-        return {'result':result,'elapsed_seconds':timing['total_s'],'encoder_device':'cpu'}
+-    try:uvicorn.run(app,host='127.0.0.1',port=18761,log_level='warning')
+-    finally:
+-        stop.set()
+-        pool.shutdown(wait=True)
+-        corpus.close()
++        result=[];started=time.monotonic()
++        with lock,torch.inference_mode():
++            for start in range(0,len(req.queries),16):
++                batch=tok(['query: '+q for q in req.queries[start:start+16]],padding=True,truncation=True,max_length=256,return_tensors='pt')
++                hidden=model(**batch).last_hidden_state;mask=batch['attention_mask'].unsqueeze(-1)
++                emb=(hidden*mask).sum(1)/mask.sum(1).clamp(min=1)
++                emb=torch.nn.functional.normalize(emb,p=2,dim=1).float().numpy()
++                scores,indices=index.search(emb,k)
++                for ss,ii in zip(scores,indices):
++                    docs=[corpus.get(int(i)) for i in ii if i>=0]
++                    result.append([{'document':d,'score':float(s)} for d,s in zip(docs,ss)] if req.return_scores else docs)
++        return {'result':result,'elapsed_seconds':time.monotonic()-started,'encoder_device':'cpu'}
++    uvicorn.run(app,host='127.0.0.1',port=18761,log_level='warning')
+ if __name__=='__main__':main()
+--- a/support/local_corpus.py
++++ /dev/null
+@@ -1,170 +0,0 @@
+-"""A private byte-checked Wiki18 mirror, bounded reads and deterministic retrieval replay."""
+-import hashlib
+-import json
+-import mmap
+-import os
+-import shutil
+-import struct
+-import tempfile
+-import time
+-from pathlib import Path
+-from statistics import median
+-
+-from pin import ROOT, sha
+-
+-GIB=2**30
+-SOURCE=ROOT.parent/'shared/datasets/search_r1/corpus/wiki-18.jsonl'
+-OFFSETS=Path(str(SOURCE)+'.offsets.u64')
+-
+-def check(ok, msg):
+-    if not ok:
+-        raise RuntimeError(msg)
+-
+-def identity(p):
+-    s=p.stat()
+-    return (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+-
+-def discard(f):
+-    os.posix_fadvise(f.fileno(),0,0,os.POSIX_FADV_DONTNEED)
+-
+-def mirror(directory):
+-    """Called once after the previous trainer and retriever have both exited."""
+-    lock=json.loads((ROOT/'configs/assets.lock.json').read_text())['files']
+-    info={}
+-    for src in [SOURCE,OFFSETS]:
+-        meta=lock[str(src.relative_to(ROOT.parent))]
+-        dest=directory/src.name
+-        key=identity(src)
+-        check(key[2:4]==(meta['bytes'],meta['mtime_ns']),'source changed')
+-        digest=hashlib.sha256()
+-        with src.open('rb',buffering=0) as inp,dest.open('xb',buffering=0) as out:
+-            while block:=inp.read(8*1024**2):
+-                digest.update(block)
+-                check(out.write(block)==len(block),'short write')
+-            os.fsync(out.fileno())
+-            discard(out)
+-        check(identity(src)==key and dest.stat().st_size==meta['bytes'] and
+-              digest.hexdigest()==meta['sha256']==sha(dest),'mirror digest')
+-        dest.chmod(0o400)
+-        with dest.open('rb') as f:discard(f)
+-        info[src.name]=dict(sha256=meta['sha256'],bytes=meta['bytes'])
+-    return info
+-
+-class Corpus:
+-    def __init__(self,path):
+-        self.path=path
+-        self.idx=Path(str(path)+'.offsets.u64')
+-        self.keys=(identity(self.path),identity(self.idx))
+-        self.file=path.open('rb',buffering=0)
+-        self.offset_file=self.idx.open('rb',buffering=0)
+-        self.offsets=mmap.mmap(self.offset_file.fileno(),0,access=mmap.ACCESS_READ)
+-        self.count=len(self.offsets)//8
+-        self.size=path.stat().st_size
+-        self.reads=0
+-        os.posix_fadvise(self.file.fileno(),0,0,os.POSIX_FADV_RANDOM)
+-
+-    def check_files(self):
+-        check(self.keys==(identity(self.path),identity(self.idx)),'corpus changed in place')
+-
+-    def get(self,idx):
+-        if not 0<=idx<self.count:raise IndexError(idx)
+-        a=struct.unpack_from('<Q',self.offsets,idx*8)[0]
+-        b=struct.unpack_from('<Q',self.offsets,(idx+1)*8)[0] if idx+1<self.count else self.size
+-        check(0<=a<b<=self.size,'offset mismatch')
+-        raw=os.pread(self.file.fileno(),b-a,a)
+-        check(len(raw)==b-a,'short document')
+-        row=json.loads(raw)
+-        check(int(row['id'])==idx,'document ID')
+-        self.reads+=1
+-        return row
+-
+-    def documents(self,neighbors,return_scores):
+-        self.check_files()
+-        docs={}
+-        result=[]
+-        for scores,indices in neighbors:
+-            for ss,ii in zip(scores,indices):
+-                matches=[]
+-                for score,num in zip(ss,ii):
+-                    i=int(num)
+-                    if i<0:continue
+-                    if i not in docs:docs[i]=self.get(i)
+-                    matches.append(dict(document=docs[i],score=float(score)) if return_scores else docs[i])
+-                result.append(matches)
+-        self.check_files()
+-        if self.reads>32768: # limit accumulation of random file pages
+-            discard(self.file)
+-            self.reads=0
+-        return result
+-
+-    def close(self):
+-        self.offsets.close()
+-        self.offset_file.close()
+-        self.file.close()
+-
+-def stage(outdir):
+-    check(shutil.disk_usage('/tmp').free>24*GIB,'scratch capacity')
+-    start=time.monotonic()
+-    cache=Path(tempfile.mkdtemp(prefix='tips_search_r1_wiki_',dir='/tmp'))
+-    info=mirror(cache)
+-    report=dict(directory=str(cache),files=info,seconds=time.monotonic()-start,host=os.uname().nodename)
+-    (outdir/'mirror.json').write_text(json.dumps(report,indent=2))
+-    return Corpus(cache/SOURCE.name),report
+-
+-def archived_batches(run,step):
+-    # Source event order matches the HTTP list, before data-parallel rebalancing.
+-    groups={}
+-    with (run/'logs/agent_audit/retrieval_events.jsonl').open() as f:
+-        for line in f:
+-            row=json.loads(line)
+-            if row['step']>step:break
+-            if row['step']==step:
+-                groups.setdefault(row['http_batch_latency_seconds'],[]).append(row)
+-    tx=json.loads((run/f'transactions/{step}.json').read_text())
+-    check(len(groups)==tx['posts'] and sum(map(len,groups.values()))==tx['queries'],'HTTP replay grouping')
+-    actions=[]
+-    with (run/'logs/agent_audit/action_events.jsonl').open() as f:
+-        for line in f:
+-            entry=json.loads(line)
+-            if entry['step']>step:break
+-            if entry['step']==step and entry['search_executed']:actions.append(entry)
+-    rows=[x for b in groups.values() for x in b]
+-    check(len(actions)==len(rows),'action count')
+-    for entry,row in zip(actions,rows):
+-        check(entry['trajectory_id']==row['trajectory_id'] and entry['content'].strip()==row['query'],'HTTP order')
+-        row['query']=entry['content']
+-    return list(groups.values())
+-
+-def validate(search, parent, step=80):
+-    batches=archived_batches(parent,step)
+-    # No extra retrieval over the network and no training/evaluation labels used.
+-    def run_batch(workers):
+-        outputs=[]
+-        start=time.monotonic()
+-        for b in batches:
+-            docs,_=search([x['query'] for x in b],3,True,workers)
+-            outputs.extend(docs)
+-        return outputs,time.monotonic()-start
+-    run_batch(1)
+-    check_rows=[x['documents'] for b in batches for x in b]
+-    timings={1:[],2:[]}
+-    max_error=0.
+-    expected=None
+-    for n in [2,1,1,2]:
+-        rows,elapsed=run_batch(n)
+-        timings[n].append(elapsed)
+-        check(len(rows)==len(check_rows),'row count')
+-        if expected is None:expected=rows
+-        check(expected==rows,'parallel retrieval changed results or scores')
+-        for left,right in zip(rows,check_rows):
+-            check(len(left)==len(right)==3,'top-3 changed')
+-            for a,b in zip(left,right):
+-                check(a['document']==b['document'],'retrieved contents, ID or order changed')
+-                max_error=max(max_error,abs(a['score']-b['score']))
+-    check(max_error<1.e-5,'archived score mismatch')
+-    # Keep all CPU kernels at the same 16-query size and 8 threads; concurrency
+-    # is between chunks. Do not deploy a measured slowdown.
+-    workers=2 if median(timings[2])<=median(timings[1]) else 1
+-    return dict(passed=True,source_run=parent.name,step=step,queries=len(check_rows),
+-                documents=3*len(check_rows),max_score_error=max_error,serial_parallel_identical=True,
+-                timings_s=timings,chosen_workers=workers,archived_http_s=sum(b[0]['http_batch_latency_seconds'] for b in batches))
+--- a/tests/test_bridge.py
++++ /dev/null
+@@ -1,72 +0,0 @@
+-"""Read-only parent validation, guarded recovery and cross-rank telemetry."""
+-import sys,unittest
+-from unittest.mock import patch
+-from pin import ROOT,sha
+-from tips.lineage import PARENT,CUT,read,stopped_source,snapshot_config,CHILD,CK_SHA
+-from tips.limits import check_trend
+-from tips.rank_metrics import PRE,POST,merge,local,contrast_count
+-sys.path.insert(0,str(ROOT/'operations'))
+-import bridge,stage600
+-sys.path.pop(0)
+-
+-class Safety(unittest.TestCase):
+-    def test_source(self):
+-        stopped_source()
+-        self.assertEqual(bridge.clean_boundary()['step'],600)
+-        files=stage600.expected(PARENT)
+-        self.assertEqual(files['checkpoints']['commit.json'],CK_SHA)
+-        self.assertEqual(len(files['checkpoints']),10)
+-        self.assertEqual(sum(k.endswith('.safetensors') for k in files['exports']),14)
+-
+-    def test_tampered_counter(self):
+-        raw=bridge.read
+-        def changed(p):
+-            doc=raw(p)
+-            if p.name=='commit.json':doc['ranks'][1]['adam_steps']=[599]
+-            return doc
+-        with patch.object(bridge,'read',changed),self.assertRaises(ValueError):
+-            bridge.complete(PARENT,CUT)
+-
+-    def test_source_pin(self):
+-        with patch.object(stage600,'CHECKPOINT','0'*64),self.assertRaises(ValueError):
+-            stage600.expected(PARENT)
+-
+-    def test_snapshot_exception_scoped(self):
+-        self.assertEqual(snapshot_config(PARENT,600),sha(PARENT/'config.json'))
+-        self.assertEqual(snapshot_config(PARENT,800),sha(PARENT/'config.json'))
+-
+-    def setUp(self):
+-        self.inputs={'actor/'+k:[0.]*20 for k in PRE}
+-        self.rows=[local(608,i,self.inputs,PRE) for i in range(8)]
+-    def test_nonzero_on_rank7(self):
+-        self.rows[7].update(tips_pg_change=.001,tips_changed_tokens_per_micro=1,changed=20,max_change=.004)
+-        out=merge(self.rows,PRE,608,True)
+-        self.assertAlmostEqual(out['actor/tips_pg_change'],.001/8)
+-        self.assertAlmostEqual(out['actor/tips_changed_tokens_per_micro'],.125)
+-    def test_global_zero(self):
+-        with self.assertRaisesRegex(RuntimeError,'global segment'):merge(self.rows,PRE,608,True)
+-        self.rows[2]['pg_clipfrac']=.01
+-        merge(self.rows,PRE,608,True)
+-    def test_duplicate_missing_nonfinite_and_bad_logp(self):
+-        for rows in [self.rows[1:],self.rows[:7]+[self.rows[1]],
+-                     self.rows[:7]+[dict(self.rows[7],old_abs_error=.11)],
+-                     self.rows[:7]+[dict(self.rows[7],old_abs_error=float('nan'))]]:
+-            with self.assertRaises(RuntimeError):merge(rows,PRE,608,False)
+-    def test_wrong_adam(self):
+-        metrics={'actor/'+k:1 for k in POST}
+-        metrics['actor/adam_step']=[608]
+-        after=[local(608,i,metrics,POST) for i in range(8)]
+-        merge(after,POST,608,False)
+-        after[6]['adam_step']=607
+-        with self.assertRaisesRegex(RuntimeError,'Adam'):merge(after,POST,608,False)
+-    def test_no_genuine_contrast(self):
+-        rows=[dict(uid='x',events=[dict(http=True,delta=.3)]) for i in range(5)]
+-        self.assertEqual(contrast_count(rows),0)
+-        merge(self.rows,PRE,608,False)
+-        record=read(PARENT/'transactions/608.json')
+-        record['contrast_groups']=0
+-        h=[]
+-        for _ in range(9):check_trend(h,record)
+-        with self.assertRaisesRegex(RuntimeError,'no_segment_credit'):check_trend(h,record)
+-        rows[-1]['events'][0]['delta']=.30000000000000004
+-        self.assertEqual(contrast_count(rows),1)
+--- a/tests/test_limits.py
++++ b/tests/test_limits.py
+@@ -14,9 +14,9 @@
+         with self.assertRaises(PermissionError):approved(ROOT/'runs/unapproved_test',plan)
+ 
+     def test_persistent(self):
+-        x=json.loads((ROOT.parent/'tips_search_r1/runs/smoke_01/transactions/1.json').read_text())
+-        agent=json.loads((ROOT.parent/'tips_search_r1/runs/smoke_01/logs/agent_audit/step_agent_metrics.jsonl').read_text().splitlines()[0])
+-        events=[r['events'] for r in json.loads((ROOT.parent/'tips_search_r1/runs/smoke_01/turns/1.json').read_text())]
++        x=json.loads((ROOT/'runs/smoke_01/transactions/1.json').read_text())
++        agent=json.loads((ROOT/'runs/smoke_01/logs/agent_audit/step_agent_metrics.jsonl').read_text().splitlines()[0])
++        events=[r['events'] for r in json.loads((ROOT/'runs/smoke_01/turns/1.json').read_text())]
+         annotate(x,events,agent)
+         self.assertEqual(x['credited_segments'],24)
+         self.assertTrue(0<=x['valid_query_ratio']<=1)
+--- a/tests/test_perf.py
++++ /dev/null
+@@ -1,171 +0,0 @@
+-"""Local CPU tests, no server, sampling or optimizer step."""
+-import json,os,struct,tempfile,unittest
+-from types import SimpleNamespace as NS
+-from pathlib import Path
+-from unittest.mock import patch
+-import torch
+-from pin import sha
+-from tips import state,teacher,fastpath,snapshot_cache
+-from tips.lineage import no_unresolved_updates, same_recipe,PARENT_ID,CHILD_ID,BASE_COMMIT
+-from local_corpus import Corpus
+-from test_core import Tiny,loop,Replay,A,S
+-
+-class Identity:
+-    def __enter__(self):return self
+-    def __exit__(self,*exc):return False
+-    def preprocess_data(self,x):return x
+-    def postprocess_data(self,x):return x
+-
+-class Fast(unittest.TestCase):
+-    def setUp(self):
+-        self.w=NS(rank=0,rollout_sharding_manager=NS(gen_random_states=torch.tensor([32])),
+-                  ulysses_sharding_manager=Identity(),config=NS(rollout=NS(log_prob_micro_batch_size=2,
+-                  log_prob_max_token_len_per_gpu=8192,log_prob_use_dynamic_bsz=False,temperature=1.)))
+-        self.calls=0
+-        def compute(data):
+-            self.calls+=1
+-            self.w.actor.actor_module.eval()
+-            return data.batch['responses'].float()*.001
+-        self.w.actor=NS(actor_module=Tiny(),ulysses_sequence_parallel_size=1,compute_log_prob=compute)
+-        self.output=NS(meta_info={},batch={'responses':torch.ones(2,5)})
+-        p=patch.dict(os.environ,TIPS_RESUME='100')
+-        p.start()
+-        self.addCleanup(p.stop)
+-
+-    def test_three_turn_trace(self):
+-        legacy=Replay.generate_sequences
+-        for step in (101,102):
+-            seq=[[A,S,S],[A,S],[A]]
+-            def generate(worker,b):
+-                out=legacy(worker,b)
+-                out.meta_info.update(micro_batch_size=2,max_token_len=8192,use_dynamic_bsz=False,temperature=1.)
+-                out.batch['old_log_probs']=self.w.actor.compute_log_prob(out)
+-                return out
+-            with patch.object(Replay,'generate_sequences',generate):
+-                original=loop(seq)
+-            calls=self.calls
+-            def changed(worker,b):
+-                out,t=fastpath.intermediate(self.w,legacy(worker,b),step)
+-                self.assertEqual(t>0,step==101)
+-                self.assertNotIn('old_log_probs',out.batch.keys())
+-                return out
+-            with patch.object(Replay,'generate_sequences',changed):
+-                tested=loop(seq)
+-            self.assertEqual(self.calls-calls,3 if step==101 else 0)
+-            self.assertFalse(self.w.actor.actor_module.training)
+-            self.assertEqual(original.meta_info,tested.meta_info)
+-            self.assertEqual(original.non_tensor_batch['tips_events'].tolist(),tested.non_tensor_batch['tips_events'].tolist())
+-            for k,v in original.batch.items():self.assertTrue(torch.equal(v,tested.batch[k]),k)
+-
+-    def test_reject_rng_change(self):
+-        compute=self.w.actor.compute_log_prob
+-        def changed(data):
+-            torch.rand(1)
+-            return compute(data)
+-        self.w.actor.compute_log_prob=changed
+-        with self.assertRaisesRegex(RuntimeError,'RNG'):fastpath.intermediate(self.w,self.output,101)
+-
+-    def test_final_old_prob(self):
+-        out,_=fastpath.intermediate(self.w,self.output,102)
+-        actual=self.w.actor.compute_log_prob(out)
+-        with patch.object(fastpath,'event'):
+-            fastpath.validate_final(self.w,102,out,actual)
+-            with self.assertRaisesRegex(RuntimeError,'probability mismatch'):
+-                fastpath.validate_final(self.w,102,out,actual+1)
+-            calls=self.calls
+-            fastpath.validate_final(self.w,103,out,actual)
+-            self.assertEqual(self.calls,calls)
+-
+-class Files(unittest.TestCase):
+-    def setUp(self):
+-        tmp=tempfile.TemporaryDirectory()
+-        self.addCleanup(tmp.cleanup)
+-        self.root=Path(tmp.name)
+-        self.r=self.root/'runs/unit'
+-        self.r.mkdir(parents=True)
+-        state.dump(self.r/'config.json',dict(mode='formal',updates=1005,refresh=200))
+-        p=patch.object(state,'ROOT',self.root)
+-        p.start()
+-        self.addCleanup(p.stop)
+-
+-    def test_wiki18_order(self):
+-        rows=[json.dumps(dict(id=str(i),contents='标题\n'+str(i))).encode()+b'\n' for i in range(3)]
+-        f=self.r/'docs'
+-        f.write_bytes(b''.join(rows))
+-        Path(str(f)+'.offsets.u64').write_bytes(struct.pack('<QQQ',0,len(rows[0]),len(rows[0])+len(rows[1])))
+-        corpus=Corpus(f)
+-        self.addCleanup(corpus.close)
+-        found=corpus.documents([([[.9,.7,.5],[.95,.6,.1]],[[2,1,0],[0,2,1]])],True)
+-        self.assertEqual(corpus.reads,3)
+-        self.assertEqual([[x['document']['id'] for x in y] for y in found],[['2','1','0'],['0','2','1']])
+-        self.assertEqual(found[0][1]['score'],.7)
+-        self.assertEqual(found[1][0]['document']['contents'],'标题\n0')
+-        with self.assertRaises(IndexError):corpus.get(3)
+-        with f.open('ab') as fh:fh.write(b'x')
+-        with self.assertRaisesRegex(RuntimeError,'changed'):corpus.documents([],False)
+-
+-    def make_teacher(self,v):
+-        class Fake:
+-            def save_checkpoint(self,name,_):
+-                p=Path(name)
+-                (p/'model.safetensors').write_bytes(b'abc')
+-                state.dump(p/'config.json',{})
+-        state.export(self.r,v,Fake())
+-        d=self.r/'checkpoints'/str(v)
+-        d.mkdir(parents=True)
+-        p=self.r/'exports'/str(v)
+-        state.dump(d/'commit.json',dict(step=v,teacher=v,config=sha(self.r/'config.json'),teacher_sha=sha(p/'source.json')))
+-        return p
+-
+-    def test_cache_and_tamper(self):
+-        p=self.make_teacher(200)
+-        w=NS()
+-        with patch.object(snapshot_cache,'verify_export',wraps=state.verify_export) as verify:
+-            _,key,_=snapshot_cache.verify_version(w,self.r,200)
+-            with patch.object(snapshot_cache,'can_retain',return_value=False):
+-                self.assertFalse(snapshot_cache.finish(w,teacher.freeze(Tiny()),p,key,False,True))
+-            self.assertIsNone(snapshot_cache.verify_version(w,self.r,200)[2])
+-            self.assertEqual(verify.call_count,1)
+-            with self.assertRaisesRegex(ValueError,'stale'):snapshot_cache.verify_version(w,self.r,400)
+-            (p/'model.safetensors').write_bytes(b'def')
+-            with self.assertRaisesRegex(ValueError,'mutated'):snapshot_cache.verify_version(w,self.r,200)
+-            with self.assertRaisesRegex(ValueError,'digest'):snapshot_cache.verify_version(NS(),self.r,200)
+-
+-    def test_teacher_paths(self):
+-        self.make_teacher(200)
+-        self.make_teacher(400)
+-        model=Tiny()
+-        w=NS(rank=0,actor_module_fsdp=Tiny())
+-        def score(i):
+-            return teacher.score(w,self.r,i,teacher.version_for(i),[([(1,),(1,2)],[(2,3),(3,)])])
+-        with patch.object(Tiny,'cuda',lambda self:self),patch.object(snapshot_cache,'can_retain',return_value=True),\
+-                patch('torch.cuda.synchronize'),patch('torch.cuda.reset_peak_memory_stats'),\
+-                patch('transformers.AutoModelForCausalLM.from_pretrained',return_value=model) as create:
+-            base=score(200)
+-            first=score(201)
+-            hit=score(202)
+-            self.assertFalse(base['kept_on_host'])
+-            self.assertEqual(first['roundtrip_checked_states'],2)
+-            self.assertEqual(base['phis'],first['phis'])
+-            self.assertEqual(first['phis'],hit['phis'])
+-            self.assertTrue(hit['host_cache_hit'] and hit['verified_before'])
+-            self.assertFalse(score(400)['kept_on_host'])
+-            self.assertIsNone(w._tips_frozen)
+-            self.assertFalse(score(401)['verified_before'])
+-            self.assertEqual(create.call_count,3)
+-
+-    def test_transaction_guard(self):
+-        tx=self.r/'transactions'
+-        tx.mkdir()
+-        state.dump(tx/'1.json',dict(step=1,status='updated',actual_updates=1,next_teacher=0,
+-                actor={'actor/adam_step':1.,'actor/optimizer_steps_this_batch':1.}))
+-        no_unresolved_updates(self.r,1)
+-        state.dump(tx/'2.json',dict(step=2,status='pending'))
+-        for step in (1,2):
+-            with self.assertRaises(ValueError):no_unresolved_updates(self.r,step)
+-
+-    def test_training_protocol(self):
+-        p=dict(commit=BASE_COMMIT,run_id=PARENT_ID,batch=64)
+-        c=dict(commit='new',run_id=CHILD_ID,batch=64)
+-        same_recipe(p,c)
+-        with self.assertRaises(ValueError):same_recipe(p,dict(c,batch=128))
+--- a/tips/driver.py
++++ b/tips/driver.py
+@@ -84,9 +84,6 @@
+              zero_search_fraction=sum(len(p)==1 for p in phis)/len(phis),
+              incomplete_fraction=sum(not s or s[-1]['action']!='answer' for s in ev)/len(ev),
+              tool_failures=0)
+-        if self.cfg['mode']=='formal':
+-            from tips.rank_metrics import contrast_count
+-            self.record['contrast_groups']=contrast_count(rows)
+         annotate(self.record,[x['events'] for x in rows],load(self.run/'logs/agent_audit/latest_agent_status.json'))
+         self.record['obs_tokens']=int(((~m)&b['attention_mask'][:,-m.shape[1]:].bool()).sum())
+         self.record['policy_tokens']=int(m.sum())
+@@ -100,10 +97,6 @@
+     def prepare_update(self,step,data):
+         if not torch.equal(data.batch['loss_mask'],data.batch['info_mask'][:,-data.batch['responses'].size(1):]):
+             raise ValueError('loss mask')
+-        if self.cfg['mode']=='formal':
+-            from tips.fastpath import validate_records
+-            data.meta_info['tips_expect_credit']=bool(self.record['contrast_groups'] and self.record['affected_tokens'])
+-            validate_records(self.run,step,max(len(s) for s in data.non_tensor_batch['tips_events']))
+         tx=self.run/'transactions'/f'{step}.json'
+         with tx.open('x') as f:json.dump({'step':step,'status':'pending'},f)
+         data.meta_info['tips_step']=step
+--- a/tips/fastpath.py
++++ /dev/null
+@@ -1,122 +0,0 @@
+-"""Profile each local generation. A full-trajectory log-prob pass is still mandatory."""
+-import json
+-import os
+-from pathlib import Path
+-import time
+-
+-import numpy as np
+-import torch
+-
+-
+-def require(value, message):
+-    if not value:
+-        raise RuntimeError(message)
+-
+-
+-def audit_step(step):
+-    return step == int(os.environ['TIPS_RESUME']) + 1
+-
+-
+-def event(worker, values):
+-    path = Path(os.environ['TIPS_RUN']) / 'performance' / f'rank{worker.rank}.jsonl'
+-    with path.open('a') as out:
+-        out.write(json.dumps(dict(rank=worker.rank, at=time.time(), **values), allow_nan=False) + '\n')
+-
+-
+-def check_rng(worker, before, gen):
+-    from tips.state import rng
+-    after = rng()
+-    equal = (before['python'] == after['python'] and
+-             all(np.array_equal(a, b) for a, b in zip(before['numpy'], after['numpy'])) and
+-             torch.equal(before['cpu'], after['cpu']) and
+-             (before['gpu'] is None and after['gpu'] is None or
+-              torch.equal(before['gpu'], after['gpu'])) and
+-             (gen is None or torch.equal(gen, worker.rollout_sharding_manager.gen_random_states)))
+-    require(equal, 'Intermediate log-prob pass consumed RNG')
+-
+-
+-def snapshot(worker):
+-    from tips.state import rng
+-    g = worker.rollout_sharding_manager.gen_random_states
+-    return rng(), None if g is None else g.clone()
+-
+-
+-def metadata(config):
+-    return dict(micro_batch_size=config.log_prob_micro_batch_size,
+-                max_token_len=config.log_prob_max_token_len_per_gpu,
+-                use_dynamic_bsz=config.log_prob_use_dynamic_bsz, temperature=config.temperature)
+-
+-
+-def intermediate(worker, output, step):
+-    # This experiment has no sequence parallelism. Per-turn old_log_probs are
+-    # discarded by run_llm_loop, which only consumes responses and meta_info.
+-    require(worker.actor.ulysses_sequence_parallel_size == 1, 'requires SP=1')
+-    output.meta_info.update(metadata(worker.config.rollout))
+-    if audit_step(step):
+-        inputs = {k: v.clone() for k, v in output.batch.items()}
+-        meta = dict(output.meta_info)
+-        before, gen = snapshot(worker)
+-        started = time.monotonic()
+-        with worker.ulysses_sharding_manager:
+-            legacy = worker.ulysses_sharding_manager.preprocess_data(output)
+-            scores = worker.actor.compute_log_prob(data=legacy)
+-            legacy.batch['old_log_probs'] = scores
+-            legacy = worker.ulysses_sharding_manager.postprocess_data(legacy)
+-        require(scores.shape == legacy.batch['responses'].shape and torch.isfinite(scores).all(),
+-                'invalid intermediate probability')
+-        check_rng(worker, before, gen)
+-        require(not worker.actor.actor_module.training, 'legacy actor mode changed')
+-        require(legacy.meta_info == meta and set(legacy.batch.keys()) == set(inputs) | {'old_log_probs'}
+-                and all(torch.equal(legacy.batch[k], v) for k, v in inputs.items()),
+-                'intermediate pass changed generation output')
+-        del legacy.batch['old_log_probs']
+-        return legacy, time.monotonic() - started
+-    # compute_log_prob used to leave the actor in eval mode.
+-    worker.actor.actor_module.eval()
+-    return output, 0.
+-
+-
+-def log_turn(worker, output, step, start, generated, tail_start, shadow_seconds):
+-    responses = output.batch['responses']
+-    lengths = (responses != worker.tokenizer.pad_token_id).sum(dim=1)
+-    event(worker, dict(kind='turn', step=step, rows=responses.size(0), tokens=int(lengths.sum()),
+-          max_tokens=int(lengths.max()), gen_s=generated-start, gen_end=generated,
+-          post_s=time.perf_counter()-tail_start, shadow_s=shadow_seconds,
+-          old_log_probs_returned='old_log_probs' in output.batch.keys()))
+-
+-
+-def validate_final(worker, step, data, actual):
+-    expected = metadata(worker.config.rollout)
+-    require(all(data.meta_info.get(k) == v for k, v in expected.items()), 'lost rollout metadata')
+-    require(torch.isfinite(actual).all(), 'invalid final old log probabilities')
+-    error = None
+-    if audit_step(step) or audit_step(step-1):
+-        # Re-evaluate the completed trajectory with the original actor and identical
+-        # packing. No sampling, changes to parameters, optimizer or data order.
+-        before, gen = snapshot(worker)
+-        reference = worker.actor.compute_log_prob(data=data)
+-        check_rng(worker, before, gen)
+-        error = (actual-reference).abs().max().item()
+-        require(torch.equal(actual, reference), f'full probability mismatch {error}')
+-    event(worker, dict(kind='final', step=step, rows=actual.size(0), max_error=error))
+-
+-
+-def validate_records(run, step, turns):
+-    # Only the first shadow batch and first fully optimized batch need cross-rank proof.
+-    if not (audit_step(step) or audit_step(step-1)):
+-        return
+-    from tips.state import dump
+-    proof = []
+-    for rank in range(8):
+-        path = run/'performance'/f'rank{rank}.jsonl'
+-        rows = [q for q in map(json.loads,path.read_text().splitlines()) if q['step']==step]
+-        scores = [q for q in rows if q['kind']=='final']
+-        calls = [q for q in rows if q['kind']=='turn']
+-        require(len(scores)==1 and scores[0]['rows']==40 and scores[0]['max_error']==0,
+-                'final log-prob validation incomplete')
+-        require(len(calls)==turns and all(not q['old_log_probs_returned'] and
+-                (q['shadow_s']>0)==audit_step(step) for q in calls), 'turn validation incomplete')
+-        proof.append(dict(rank=rank, turns=turns, max_error=0., rows=40,
+-                          shadow_seconds=sum(q['shadow_s'] for q in calls)))
+-    dump(run/'performance'/f'validated_{step}.json',
+-         dict(step=step, before_optimizer=True, shadow=audit_step(step), ranks=proof))
+--- a/tips/limits.py
++++ b/tips/limits.py
+@@ -25,8 +25,6 @@
+         g['production_sha']==sha(ROOT/'configs/production.json') and
+         g['verification_sha']==sha(ROOT/'runs'/g['verification_id']/'verification.json')):
+         raise PermissionError('failed or mismatched preflight')
+-    from tips.lineage import validate_link
+-    validate_link(run,cfg,g)
+     if cfg.get('approval')!='requires-verification' or cfg['alpha']!=ALPHA or refresh_interval(cfg)!=200:
+         raise ValueError('formal settings differ')
+ 
+@@ -59,8 +57,7 @@
+     if q>=20 and record['valid_query_ratio']<=.01:flags.append('valid_query_le_1pct')
+     if q>=20 and (record['delta']['absolute_mean']>1 or record['delta']['abs_max']>10):
+         flags.append('information_outlier')
+-    if q>=20 and (not record['affected_tokens'] or not record.get('contrast_groups',1)):
+-        flags.append('no_segment_credit')
++    if q>=20 and not record['affected_tokens']:flags.append('no_segment_credit')
+     if a['actor/grad_norm']==0:flags.append('zero_gradient')
+     if a['actor/lr_used']>0 and a['actor/param_probe_delta']==0:flags.append('unchanged_probe')
+     return flags
+@@ -70,7 +67,7 @@
+     a=record['actor']
+     if a['actor/adam_step']!=record['step'] or a['actor/optimizer_steps_this_batch']!=1:
+         raise RuntimeError('Adam step disagrees with transaction')
+-    if a['actor/old_abs_error']>.1 or (record.get('contrast_groups',1) and record['affected_tokens'] and a['actor/tips_pg_change']==0 and a['actor/pg_clipfrac']==0):
++    if a['actor/old_abs_error']>.1 or (record['affected_tokens'] and a['actor/tips_pg_change']==0 and a['actor/pg_clipfrac']==0):
+         raise RuntimeError('policy log probability or segment gradient mismatch')
+     record['alerts']=alerts(record)
+     history.append(record['alerts'])
+--- a/tips/lineage.py
++++ /dev/null
+@@ -1,85 +0,0 @@
+-"""A single explicitly pinned parent and a single optimizer boundary."""
+-from pin import ROOT,sha
+-import json
+-
+-FIRST=ROOT.parent/'tips_search_r1/runs/tips_grpo_b64_20261212_v1'
+-PARENT_ID='tips_grpo_b64_20261213_c100'
+-CHILD_ID='tips_grpo_b64_20261214_c600'
+-BASE_COMMIT='b28f359f43679966a6b76af5521b748cda3c8abd'
+-CUT=600
+-PARENT_ROOT=ROOT.parent/'tips_search_r1_perf'
+-STOP_SHA='3fe99fc57453bf232fa5fe55b7c16e8cb53e928e57bc21c5c63a446729144f05'
+-CK_SHA='44bcfd433f961271c43e1992e348b02b2f7708f348cf2dfa4a2434e6c67989b8'
+-PARENT=PARENT_ROOT/'runs'/PARENT_ID
+-CHILD=ROOT/'runs'/CHILD_ID
+-VERIFICATION='verify_b64_20261212_v2'
+-TEST_SHA='f20d10397ef6dfcaa156d698bb3f7a2b65b8c56147a86dcce0aa2810d1f0e0e9'
+-def read(p):
+-    return json.loads(p.read_text())
+-
+-def ensure(ok,msg):
+-    if not ok:raise ValueError(msg)
+-
+-def no_unresolved_updates(run,last):
+-    tx=run/'transactions'
+-    ensure({p.name for p in tx.iterdir()}=={str(i)+'.json' for i in range(1,last+1)},
+-           'missing, new or uncommitted transaction')
+-    for i in range(1,last+1):
+-        row=read(tx/f'{i}.json')
+-        ensure(row.get('status')=='updated' and row['step']==i==row['actual_updates']
+-               and row['actor']['actor/adam_step']==i and row['actor']['actor/optimizer_steps_this_batch']==1
+-               and not row.get('stop_reason') and 'next_teacher' in row,'uncommitted transaction')
+-    ensure(not (run/'tool_failures.jsonl').exists() and not (run/'STOP_REASON.json').exists(),'source failure')
+-
+-def same_recipe(parent,child):
+-    fields={'run_id','commit'}
+-    ensure({k:v for k,v in parent.items() if k not in fields}==
+-           {k:v for k,v in child.items() if k not in fields},'training config change')
+-    ensure(parent['run_id']==PARENT_ID and child['run_id']==CHILD_ID and parent['commit']==BASE_COMMIT,
+-           'unexpected continuation identity')
+-
+-def validate_link(run,cfg,gate):
+-    ensure(run==CHILD and run.resolve()==CHILD,'wrong child')
+-    link=run/'provenance/lineage.json'
+-    ensure(gate.get('lineage_sha')==sha(link),'lineage digest')
+-    seal=read(link)
+-    ensure(seal['parent']==PARENT_ID and seal['child']==CHILD_ID and seal['step']==CUT
+-           and seal['parent_config']==sha(PARENT/'config.json') and seal['child_config']==sha(run/'config.json')
+-           and seal['child_commit']==cfg['commit'] and read(run/'config.json')==cfg
+-           and seal['parent_approval']==sha(PARENT/'provenance/approval.json')
+-           and seal['checkpoint']==sha(PARENT/f'checkpoints/{CUT}/commit.json')==
+-               sha(run/f'checkpoints/{CUT}/commit.json')
+-           and seal['verification_sha']==gate['verification_sha']==TEST_SHA
+-           and seal['assets']==cfg['assets']==sha(ROOT/'configs/assets.lock.json')
+-           and seal['parent_tx']==sha(PARENT/f'transactions/{CUT}.json')
+-           and seal['resolved_sha']==sha(run/'resolved.json'),'version or boundary drift')
+-    ensure(seal['checkpoint']==CK_SHA and seal['failure_sha']==STOP_SHA and
+-           seal['teacher_sha']==sha(run/'exports/600/source.json')==read(run/'checkpoints/600/commit.json')['teacher_sha'],
+-           'unverified teacher or source')
+-    same_recipe(read(PARENT/'config.json'),cfg)
+-
+-def source_config(run,step,current):
+-    if step!=CUT:return current
+-    gate=read(ROOT/'reports/authorization'/f'{run.name}.json')
+-    validate_link(run,read(run/'config.json'),gate)
+-    stopped_source()
+-    no_unresolved_updates(run,CUT)
+-    return sha(PARENT/'config.json')
+-
+-def stopped_source():
+-    status=read(PARENT_ROOT/'reports/operations'/PARENT_ID/'status.json')
+-    ensure(status['stage']=='stopped' and status['completed']==607 and
+-           read(PARENT/'latest.json')==read(PARENT/'transactions/607.json') and
+-           sha(PARENT/'STOP_REASON.json')==sha(PARENT/'transactions/608.json')==STOP_SHA and
+-           read(PARENT/'STOP_REASON.json')['actual_updates']==608 and
+-           sha(PARENT/'checkpoints/600/commit.json')==CK_SHA and
+-           {p.name for p in (PARENT/'transactions').iterdir()}=={f'{i}.json' for i in range(1,609)}
+-           and sha(PARENT/'provenance/lineage.json')==read(PARENT/'provenance/approval.json')['lineage_sha'],
+-           'unexpected stop or prior run moved')
+-
+-def snapshot_config(run,version):
+-    if run==CHILD and version==CUT:
+-        gate=read(ROOT/'reports/authorization'/f'{run.name}.json')
+-        validate_link(run,read(run/'config.json'),gate)
+-        return sha(PARENT/'config.json')
+-    return sha(run/'config.json')
+--- a/tips/probe.py
++++ b/tips/probe.py
+@@ -26,7 +26,7 @@
+     append_to_dict(metrics,{'actor/tips_changed_tokens_per_micro':record['nonzero'],
+                             'actor/tips_pg_change':record['max_pg_change'],
+                             'actor/old_abs_error':record['mean_abs_logp_error']})
+-    if os.environ.get('TIPS_MODE') in ('smoke','verification','formal'):
++    if os.environ.get('TIPS_MODE') in ('smoke','verification'):
+         if record['nonzero']:
+             record.update(row=i,col=j,adv=float(adv[i,j]),bonus=float(bonus[i,j]),grad=float(shaped[i,j]),
+                           control=float(control[i,j]),logp=float(x.detach()[i,j]),old=float(old[i,j]))
+--- a/tips/rank_metrics.py
++++ /dev/null
+@@ -1,76 +0,0 @@
+-"""Gather only scalar telemetry. Never change loss tensors, sample placement or optimizer."""
+-import math
+-import os
+-from pathlib import Path
+-import torch
+-import torch.distributed as dist
+-from tips.state import dump
+-
+-WORLD=8
+-MICROS=20
+-PRE=('tips_changed_tokens_per_micro','tips_pg_change','old_abs_error','pg_clipfrac',
+-     'pg_loss','ppo_kl','entropy_loss','kl_loss','kl_coef')
+-POST=('grad_norm','lr_used','param_probe_delta','adam_step','optimizer_steps_this_batch','adam_state_entries')
+-
+-def contrast_count(rows):
+-    # Identical deltas may leave sub-ulp residues after mean subtraction.
+-    # Count actual differences before centering, with no numerical cutoff.
+-    groups={}
+-    for x in rows:
+-        ordinal=0
+-        for e in x['events']:
+-            if not e['http']:continue
+-            groups.setdefault((x['uid'],ordinal),set()).add(e['delta'])
+-            ordinal+=1
+-    return sum(len(v)>1 for v in groups.values())
+-
+-def require(ok,reason):
+-    if not ok:raise RuntimeError(reason)
+-
+-def local(step,rank,metrics,fields):
+-    values={'rank':rank,'step':step}
+-    for key in fields:
+-        seq=metrics['actor/'+key]
+-        if not isinstance(seq,(list,tuple)):seq=[seq]
+-        if fields==PRE and key not in ('kl_coef','kl_loss'):
+-            require(len(seq)==MICROS,'missing microbatch: '+key)
+-        values[key]=math.fsum(float(x) for x in seq)/len(seq)
+-    if fields==PRE:
+-        values['microbatches']=len(metrics['actor/tips_pg_change'])
+-        values['changed']=sum(metrics['actor/tips_changed_tokens_per_micro'])
+-        values['max_change']=max(metrics['actor/tips_pg_change'])
+-    return values
+-
+-def gather(values):
+-    require(dist.get_world_size()==WORLD,'wrong world')
+-    vector=torch.tensor(list(values.values()),device=torch.cuda.current_device(),dtype=torch.float64)
+-    slots=[torch.empty_like(vector) for _ in range(WORLD)]
+-    dist.all_gather(slots,vector)
+-    return [dict(zip(values,data)) for data in torch.stack(slots).cpu().tolist()]
+-
+-def merge(rows,fields,step,expect_credit):
+-    require([v['rank'] for v in rows]==list(range(WORLD)) and all(v['step']==step for v in rows),
+-            'missing, duplicate or stale rank')
+-    require(all(math.isfinite(v) for r in rows for v in r.values()),'nonfinite rank telemetry')
+-    if fields==PRE:
+-        require(all(r['microbatches']==MICROS for r in rows),'incomplete batch')
+-        require(all(r['old_abs_error']<=.1 for r in rows),'policy log probability mismatch')
+-        require(all((r['changed']>0)==(r['max_change']>0)==(r['tips_pg_change']>0) for r in rows),
+-                'inconsistent gradient evidence')
+-        if expect_credit and not any(r['changed']>0 or r['pg_clipfrac']>0 for r in rows):
+-            raise RuntimeError('global segment gradient mismatch')
+-    else:
+-        require(all(r['adam_step']==step and r['optimizer_steps_this_batch']==1 and
+-                    r['adam_state_entries']>0 for r in rows),'inconsistent Adam update')
+-        require(len(set(r['lr_used'] for r in rows))==1,'inconsistent learning rate')
+-    return {'actor/'+key:math.fsum(v[key] for v in rows)/WORLD for key in fields}
+-
+-def aggregate(metrics,step,fields,expect_credit=False):
+-    rank=dist.get_rank()
+-    rows=gather(local(step,rank,metrics,fields))
+-    if rank==0:
+-        phase='before' if fields==PRE else 'after'
+-        dump(Path(os.environ['TIPS_RUN'])/'performance'/f'{phase}_adam_{step}.json',
+-             dict(step=step,phase=phase,expect_credit=expect_credit,ranks=rows))
+-    # All ranks return identical actor metrics before DataProto.concat retains rank zero.
+-    metrics.update(merge(rows,fields,step,expect_credit))
+--- a/tips/snapshot_cache.py
++++ /dev/null
+@@ -1,75 +0,0 @@
+-"""One host-resident frozen teacher per version. No sharing with the actor."""
+-import os
+-from pathlib import Path
+-from pin import sha
+-from tips.state import BASE,load,verify_export,release_export_cache
+-
+-def signature(directory):
+-    entries=[]
+-    for p in sorted(directory.iterdir()):
+-        if p.is_symlink():
+-            raise ValueError('symlink in exported teacher')
+-        if not p.is_file():continue
+-        s=p.stat()
+-        entries.append((p.name,s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns))
+-    return tuple(entries)
+-
+-
+-def check_source(run,version,previous):
+-    """A cache hit requires the same committed version and unchanged source files."""
+-    if version<=0:raise ValueError('only actor snapshots can be cached')
+-    p=Path(run)/'exports'/str(version)
+-    from tips.lineage import snapshot_config
+-    receipt=load(Path(run)/'checkpoints'/str(version)/'commit.json')
+-    digest=sha(p/'source.json')
+-    if (receipt['step']!=version or receipt['teacher']!=version or
+-        receipt['teacher_sha']!=digest or receipt['config']!=snapshot_config(Path(run),version)):
+-        raise ValueError('uncommitted teacher')
+-    current=(str(p),version,digest,signature(p))
+-    if previous is None:
+-        if verify_export(Path(run),version)!=p or current[-1]!=signature(p):
+-            raise ValueError('teacher changed while verifying')
+-    elif current!=previous:
+-        raise ValueError('cached snapshot mutated')
+-    return p,current
+-
+-
+-def verify_version(worker,run,version):
+-    # Validate version/order separately in tips.teacher. Version zero is the
+-    # original pinned Base, which does not need repeated shard SHA verification.
+-    if not version:
+-        return BASE,None,None
+-    slot=getattr(worker,'_tips_frozen',None)
+-    if slot and slot['key'][1]!=version:raise ValueError('stale cached teacher')
+-    key=getattr(worker,'_tips_verified_key',None)
+-    if key and key[1]!=version:raise ValueError('stale teacher fingerprint')
+-    p,current=check_source(run,version,key)
+-    if slot and slot['key']!=current:raise ValueError('teacher memory key mismatch')
+-    worker._tips_verified_key=current
+-    return p,current,slot
+-
+-
+-def can_retain():
+-    # Only keep the 5.8 GiB CPU replica if the other file cache is bounded.
+-    # Leave the independent 224 GiB retriever protection in force.
+-    path=Path('/sys/fs/cgroup/memory/memory.stat')
+-    stats={k:int(v) for k,v in (l.split() for l in path.read_text().splitlines())}
+-    return stats['total_active_file'] < 13*2**30
+-
+-
+-def finish(worker,model,path,key,last,cold):
+-    if key is None:return False
+-    if signature(path)!=key[-1]:raise ValueError('teacher mutated during scoring')
+-    if cold:release_export_cache(path)
+-    if last:
+-        worker._tips_frozen=None
+-        worker._tips_verified_key=None
+-        return False
+-    if not can_retain():
+-        worker._tips_frozen=None
+-        return False
+-    resident=model.cpu()
+-    if resident.training or any(x.is_cuda or x.requires_grad for x in resident.parameters()):
+-        raise RuntimeError('unexpected retained teacher placement')
+-    worker._tips_frozen={'model':resident,'key':key}
+-    return True
+--- a/tips/state.py
++++ b/tips/state.py
+@@ -92,9 +92,8 @@
+ def verify_export(run,step):
+     p=checked_run(run)/'exports'/str(step)
+     x=load(p/'source.json')
+-    from tips.lineage import snapshot_config
+     if (step<=0 or x['source']!='updated_actor' or x['step']!=step or
+-        x['config']!=snapshot_config(run,step) or
++        x['config']!=sha(run/'config.json') or
+         x['files']!={f.name:sha(f) for f in p.iterdir() if f.name!='source.json' and f.is_file()}):
+         raise ValueError('teacher source or digest mismatch')
+     return p
+@@ -188,11 +187,7 @@
+ def resume(run,group,step):
+     p=run/'checkpoints'/str(step)
+     md=load(p/'commit.json')
+-    expected=sha(run/'config.json')
+-    if (run/'provenance/lineage.json').is_file():
+-        from tips.lineage import source_config
+-        expected=source_config(run,step,expected)
+-    if md['step']!=step or md['config']!=expected or step>=load(run/'config.json')['updates']:
++    if md['step']!=step or md['config']!=sha(run/'config.json') or step>=load(run/'config.json')['updates']:
+         raise ValueError('incompatible resume')
+     if any(int(x.stem)>step for x in (run/'transactions').glob('*.json')):
+         raise ValueError('newer or unresolved update exists; no implicit replay')
+--- a/tips/teacher.py
++++ b/tips/teacher.py
+@@ -95,15 +95,7 @@
+     from tips.state import rng,restore_rng
+     from pin import sha
+     init=time.perf_counter()
+-    from tips.snapshot_cache import verify_version,finish
+-    from tips.state import load
+-    from tips.limits import refresh_interval
+-    cfg=load(Path(run)/'config.json')
+-    interval=refresh_interval(cfg)
+-    if version!=version_for(step,interval):
+-        raise ValueError('stale or future teacher')
+-    verified_before=getattr(worker,'_tips_verified_key',None) is not None
+-    path,snapshot_key,slot=verify_version(worker,run,version)
++    path=verified_source(run,step,version)
+     digest=sha(path/('source.json' if version else 'download_manifest.json'))
+     verify_s=time.perf_counter()-init
+     if any(p.is_cuda for p in worker.actor_module_fsdp.parameters()):
+@@ -112,23 +104,8 @@
+     start=time.perf_counter()
+     torch.cuda.empty_cache()
+     torch.cuda.reset_peak_memory_stats()
+-    cache_hit=slot is not None
+-    if slot is None:
+-        model=freeze(AutoModelForCausalLM.from_pretrained(str(path),local_files_only=True,
+-            torch_dtype=torch.bfloat16,attn_implementation='sdpa',low_cpu_mem_usage=True).cuda())
+-    else:
+-        model=slot['model'].cuda()
+-        worker._tips_frozen=None
+-    load_s=time.perf_counter()-start
+-    # Compare scores around the very first CPU round trip for each new snapshot.
+-    cache_probe=None
+-    if version and not verified_before:
+-        states0,aliases0=requests[0]
+-        probe=[potential(model,c,aliases0) for c in states0]
+-        model.cpu().cuda()
+-        repeated=[potential(model,c,aliases0) for c in states0]
+-        if repeated!=probe:raise RuntimeError('teacher CPU round trip changed Phi')
+-        cache_probe=len(probe)
++    model=freeze(AutoModelForCausalLM.from_pretrained(str(path),local_files_only=True,
++        torch_dtype=torch.bfloat16,attn_implementation='sdpa',low_cpu_mem_usage=True).cuda())
+     vals,cache=[],{}
+     truncated=0
+     for contexts,aliases in requests:
+@@ -144,13 +121,17 @@
+     torch.cuda.synchronize()
+     peak=dict(allocated=torch.cuda.max_memory_allocated(),reserved=torch.cuda.max_memory_reserved())
+     unique=len(cache)
+-    kept=finish(worker,model,path,snapshot_key,step%interval==0 or step==cfg['updates'],slot is None)
+-    del model,cache,slot
++    del model,cache
+     gc.collect()
+     torch.cuda.empty_cache()
+     restore_rng(before)
++    if version:
++        from tips.state import load,release_export_cache
++        from tips.limits import refresh_interval
++        cfg=load(Path(run)/'config.json')
++        # Only one active teacher snapshot remains in the local page cache.
++        if step%refresh_interval(cfg)==0 or step==cfg['updates']:
++            release_export_cache(path)
+     return dict(phis=vals,source=str(path),source_sha=digest,verify_s=verify_s,version=version,unique_states=unique,truncated=truncated,
+-                host_cache_hit=cache_hit,verified_before=verified_before,kept_on_host=kept,load_s=load_s,
+-                roundtrip_checked_states=cache_probe,
+                 dtype='bf16',peak=peak,seconds=time.perf_counter()-start,forward_count=sum(
+                 len(key_aliases) for _,key_aliases in set((c,tuple(a)) for cs,a in requests for c in cs)))
+--- a/vendor/verl/trainer/ppo/ray_trainer.py
++++ b/vendor/verl/trainer/ppo/ray_trainer.py
+@@ -720,8 +720,6 @@
+ 
+                         with _timer('gen', timing_raw):
+                             generation_manager.timing_raw = timing_raw
+-                            if tips_session.cfg['mode']=='formal':
+-                                gen_batch.meta_info['perf_turn_step'] = self.global_steps
+                             final_gen_batch_output = generation_manager.run_llm_loop(
+                                 gen_batch=gen_batch,
+                                 initial_input_ids=first_input_ids,
+@@ -732,10 +730,6 @@
+                             final_gen_batch_output.batch[key] = final_gen_batch_output.batch[key].long()
+ 
+                         with torch.no_grad():
+-                            if tips_session.cfg['mode']=='formal':
+-                                if 'old_log_probs' in final_gen_batch_output.batch.keys():
+-                                    raise RuntimeError('unexpected per-turn old_log_probs')
+-                                final_gen_batch_output.meta_info['perf_full_step'] = self.global_steps
+                             with _timer('old_log_prob', timing_raw):
+                                 output = self.actor_rollout_wg.compute_log_prob(final_gen_batch_output)
+                             final_gen_batch_output = final_gen_batch_output.union(output)
+--- a/vendor/verl/workers/actor/dp_actor.py
++++ b/vendor/verl/workers/actor/dp_actor.py
+@@ -215,7 +215,6 @@
+     def update_policy(self, data: DataProto):
+         # make sure we are in training mode
+         self.actor_module.train()
+-        expect_credit = data.meta_info.get('tips_expect_credit')
+ 
+         assert self.config.ppo_mini_batch_size % self.config.ppo_micro_batch_size == 0
+         self.gradient_accumulation = self.config.ppo_mini_batch_size // self.config.ppo_micro_batch_size
+@@ -303,9 +302,6 @@
+                 }
+                 append_to_dict(metrics, data)
+ 
+-            if expect_credit is not None:
+-                from tips.rank_metrics import aggregate, PRE
+-                aggregate(metrics, self.tips_step, PRE, expect_credit)
+             grad_norm = self._optimizer_step()
+             data = {'actor/grad_norm': grad_norm.detach().item(),
+                     'actor/param_probe_delta': self.tips_change, 'actor/lr_used': self.tips_used_lr,
+@@ -314,7 +310,4 @@
+         self.actor_optimizer.zero_grad()
+         metrics['actor/optimizer_steps_this_batch'] = batch_idx + 1
+         metrics['actor/adam_state_entries'] = len(self.actor_optimizer.state)
+-        if expect_credit is not None:
+-            from tips.rank_metrics import aggregate, POST
+-            aggregate(metrics, self.tips_step, POST)
+         return metrics
+--- a/vendor/verl/workers/fsdp_workers.py
++++ b/vendor/verl/workers/fsdp_workers.py
+@@ -443,9 +443,6 @@
+         with self.ulysses_sharding_manager:
+             data = self.ulysses_sharding_manager.preprocess_data(data)
+             old_log_probs = self.actor.compute_log_prob(data=data)
+-            if 'perf_full_step' in data.meta_info:
+-                from tips.fastpath import validate_final
+-                validate_final(self, data.meta_info['perf_full_step'], data, old_log_probs)
+             output = DataProto.from_dict(tensors={'old_log_probs': old_log_probs})
+             output = self.ulysses_sharding_manager.postprocess_data(output)
+             
+@@ -480,24 +477,15 @@
+             __import__('route_a1_gpu').trace('After entering rollout sharding manager')
+ 
+             prompts = self.rollout_sharding_manager.preprocess_data(prompts)
+-            import time
+-            perf_step = prompts.meta_info.get('perf_turn_step')
+-            started = time.perf_counter()
+             output = self.rollout.generate_sequences(prompts=prompts)
+-            generated = time.perf_counter()
+ 
+             log_gpu_memory_usage('After rollout generation', logger=logger)
+             __import__('route_a1_gpu').trace('After rollout generation')
+ 
+             output = self.rollout_sharding_manager.postprocess_data(output)
+ 
+-        if perf_step is not None:
+-            from tips.fastpath import intermediate, require
+-            require(self._is_actor and recompute_log_prob and os.environ['TIPS_MODE']=='formal',
+-                    'unexpected per-turn context')
+-            output, shadow = intermediate(self, output, perf_step)
+-        elif self._is_actor and recompute_log_prob:
+-            # Preserve the non-search path.
++        if self._is_actor and recompute_log_prob:
++            # we should always recompute old_log_probs when it is HybridEngine
+             output.meta_info['micro_batch_size'] = self.config.rollout.log_prob_micro_batch_size
+             output.meta_info['max_token_len'] = self.config.rollout.log_prob_max_token_len_per_gpu
+             output.meta_info['use_dynamic_bsz'] = self.config.rollout.log_prob_use_dynamic_bsz
+@@ -518,9 +506,6 @@
+         torch.cuda.empty_cache()
+         log_gpu_memory_usage('After recompute log prob', logger=logger)
+         __import__('route_a1_gpu').trace('After recompute log prob')
+-        if perf_step is not None:
+-            from tips.fastpath import log_turn
+-            log_turn(self, output, perf_step, started, generated, generated, shadow)
+         return output
+ 
+     @register(dispatch_mode=Dispatch.DP_COMPUTE_PROTO)

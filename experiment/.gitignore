@@ -1,0 +1,12 @@
+/runtime/
+/runs/
+/reports/
+/evaluation/
+/configs/assets.lock.json
+/.venv/
+__pycache__/
+*.py[cod]
+*.pt
+*.safetensors
+*.partial
+*.log

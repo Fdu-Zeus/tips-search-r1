@@ -1,0 +1,950 @@
+--- a/operations/bridge.py
++++ b/operations/bridge.py
+@@ -8,11 +8,9 @@
+ from tips.limits import ALPHA,approved
+ from results import write,evaldir
+ from pipeline import git
+-from tips.lineage import STOP_SHA,stopped_source,FIRST
+-from stage600 import attach,STORE
+ 
+-SOURCE_CONFIG='14f4e88d553738f5ff8dbe896753be97881a73a436a2b0591ecdec5e92f60280'
+-SOURCE_APPROVAL='73cd66462a21b2f3bf4864ecd820a6d918176b77db104b3c140105715412340e'
++SOURCE_CONFIG='b1dc24e8f94ee9a9950a50ee09f51c224efcb06c36803e2e2b34b99c8c914d39'
++SOURCE_APPROVAL='cb51c097007733119421601f8042c8966b6a16a2e992bbe570f3f9cfde94eadc'
+ SERVICE=ROOT/'runs'/('retriever_'+CHILD_ID)
+ STATUS=PARENT_ROOT/'reports/operations'/PARENT_ID/'status.json'
+ REPORT=ROOT/'reports/operations'/CHILD_ID
+@@ -49,7 +47,6 @@
+     ensure(shutil.disk_usage(ROOT).free>1250*2**30 and shutil.disk_usage('/tmp').free>24*2**30,
+            'storage reserve')
+     check_assets()
+-    ensure(read(ROOT/'reports/probe_replay.json')['passed'],'archived diagnostic failed')
+     return proof,source
+ 
+ def plan():
+@@ -78,9 +75,9 @@
+     md=read(path/'commit.json')
+     ensure(md['step']==step==row['step']==row['actual_updates']==row['actor']['actor/adam_step']
+            and row['actor']['actor/optimizer_steps_this_batch']==1 and row['status']=='updated'
+-           and row['checkpoint_s']>0 and row['next_teacher']==md['teacher']==step==CUT and row['teacher']['version']==400
++           and row['checkpoint_s']>0 and row['next_teacher']==md['teacher']==row['teacher']['version']==0
+            and md['alpha']==row['alpha']==ALPHA and md['config']==sha(run/'config.json')==SOURCE_CONFIG
+-           and md['teacher_sha']==sha(run/f'exports/{step}/source.json') and not row.get('stop_reason')
++           and md['teacher_sha']==sha(ROOT/'configs/assets.lock.json') and not row.get('stop_reason')
+            and row['actor']['actor/grad_norm']>0 and row['actor']['actor/param_probe_delta']>0
+            and row['checkpoint_bytes']==sum(x['size'] for x in md['ranks']),'invalid checkpoint transaction')
+     ensure(sorted(x['rank'] for x in md['ranks'])==list(range(8)) and all(x['adam_steps']==[step]
+@@ -89,9 +86,42 @@
+            and md['driver']==sha(path/'driver.pt'),'incomplete optimizer or driver')
+     return md
+ 
+-def clean_boundary():
+-    stopped_source()
+-    return complete(PARENT,CUT)
++def clean_boundary(run=PARENT):
++    no_unresolved_updates(run,CUT)
++    ensure(read(run/'latest.json')==read(run/f'transactions/{CUT}.json'),'latest not committed')
++    ensure({p.name for p in (run/'turns').iterdir()}=={f'{i}.json' for i in range(1,CUT+1)},
++           'missing turns or new batch scored')
++    ensure({p.name for p in (run/'checkpoints').iterdir()}=={'50',str(CUT)},'unresolved checkpoint')
++    return complete(run,CUT)
++
++def copy_checked(src,dst,digest):
++    h=hashlib.sha256()
++    with src.open('rb') as inp,dst.open('xb') as out:
++        while block:=inp.read(8*1024**2):
++            h.update(block)
++            ensure(out.write(block)==len(block),'short write')
++        out.flush()
++        os.fsync(out.fileno())
++        if src.suffix=='.pt':
++            for f in (inp,out):os.posix_fadvise(f.fileno(),0,0,os.POSIX_FADV_DONTNEED)
++    ensure(h.hexdigest()==digest==sha(dst) and src.stat().st_size==dst.stat().st_size,
++           'source/copy digest mismatch '+src.name)
++    if src.suffix=='.pt':
++        with dst.open('rb') as inp:os.posix_fadvise(inp.fileno(),0,0,os.POSIX_FADV_DONTNEED)
++
++def import_checkpoint(md):
++    src=PARENT/f'checkpoints/{CUT}'
++    end=CHILD/f'checkpoints/{CUT}'
++    stage=end.with_suffix('.partial')
++    stage.mkdir()
++    for x in md['ranks']:
++        name=f"rank{x['rank']}.pt"
++        copy_checked(src/name,stage/name,x['digest'])
++        print('VERIFIED_COPY',name,x['size'],flush=True)
++    copy_checked(src/'driver.pt',stage/'driver.pt',md['driver'])
++    copy_checked(src/'commit.json',stage/'commit.json',sha(src/'commit.json'))
++    ensure(read(stage/'commit.json')==md,'source changed during import')
++    stage.rename(end)
+ 
+ def prepare(code):
+     cfg,resolved=plan()
+@@ -105,12 +135,7 @@
+         (r/name).mkdir()
+     write(r/'config.json',cfg)
+     write(r/'resolved.json',resolved)
+-    attach(r)
+-    shutil.copyfile(STORE/'verified.json',report/'verified_import.json')
+-    shutil.copyfile(PARENT/'STOP_REASON.json',report/'prior_stop_608.json')
+-    shutil.copyfile(PARENT/'provenance/lineage.json',report/'prior_lineage.json')
+-    shutil.copyfile(PARENT_ROOT/'reports/operations'/PARENT_ID/'status.json',report/'prior_status.json')
+-    shutil.copyfile(ROOT/'reports/probe_replay.json',report/'probe_replay.json')
++    import_checkpoint(md)
+     for i in range(1,CUT+1):
+         f=Path('transactions')/f'{i}.json'
+         shutil.copy2(PARENT/f,r/f)
+@@ -130,16 +155,15 @@
+         parent_approval=SOURCE_APPROVAL,parent_commit=BASE_COMMIT,child_commit=code,
+         child_config=sha(r/'config.json'),checkpoint=sha(r/f'checkpoints/{CUT}/commit.json'),
+         parent_tx=sha(PARENT/f'transactions/{CUT}.json'),resolved_sha=sha(r/'resolved.json'),
+-        verification_sha=TEST_SHA,assets=cfg['assets'],parent_path=str(PARENT),initial_data_offset=CUT*cfg['prompts'],failure_sha=STOP_SHA,teacher_sha=md['teacher_sha'],
+-        superseded=[601,608],first_path=str(FIRST),original_lineage_sha=sha(PREFIX/'lineage.json'),
+-        inherited_logs_and_turns=str(PARENT),source_stop=str(PARENT/'STOP_REASON.json'),cpu_sha=sha(CPU))
++        verification_sha=TEST_SHA,assets=cfg['assets'],parent_path=str(PARENT),initial_data_offset=6400,
++        inherited_logs_and_turns=str(PARENT),cutover_record=str(HANDOFF),cpu_sha=sha(CPU))
+     write(report/'lineage.json',link)
+     shutil.copytree(report,r/'provenance',ignore=shutil.ignore_patterns('events.jsonl','status.json','*.writing'),
+                     dirs_exist_ok=True)
+     gate=dict(formal_id=CHILD_ID,passed=proof['passed'],tests=proof['tests'],commit=code,assets=cfg['assets'],
+          production_sha=source['production_sha'],verification_sha=TEST_SHA,verification_id=VERIFICATION,
+          preflight_commit=proof['commit'],created_unix=time.time(),source_tar_sha=sha(report/'source.tar'),
+-         lineage_sha=sha(r/'provenance/lineage.json'),mode='Continuation only from parent step 600. Inherited preflight.',
++         lineage_sha=sha(r/'provenance/lineage.json'),mode='Continuation only from parent step 100. Inherited preflight.',
+          alpha=ALPHA,refresh=200)
+     GATE.parent.mkdir(parents=True,exist_ok=True)
+     with GATE.open('x') as out:json.dump(gate,out,indent=2)
+--- a/operations/cutover.py
++++ b/operations/cutover.py
+@@ -1,19 +1,180 @@
+-"""Explicit, single-use recovery of the pinned step-600 checkpoint."""
+-import sys,socket
+-from bridge import plan,fresh,check_code,clean_boundary,STORE
++"""One specific live run, one exact handoff, no retry or broad process control."""
++import json,os,signal,socket,subprocess,sys,time,traceback
++from pathlib import Path
++from monitor import sample
++from run import free_gpus
++from bridge import (ROOT,CHILD,PARENT,PARENT_ROOT,PARENT_ID,CHILD_ID,CUT,HANDOFF,STATUS,
++                    VERIFICATION,read,write,sha,plan,ensure,check_code,evidence,clean_boundary,
++                    complete,fresh,CPU)
+ from pipeline import continue_training
+-from run import free_gpus
+-from tips.lineage import ensure,CHILD_ID,CUT,read
++
++# Historical host, PIDs, start ticks and attempt ID redacted for publication.
++HOST=None
++LAUNCH='redacted-launch'
++SUPERVISOR='redacted-supervisor'
++TRAINER='redacted-trainer'
++E5='redacted-e5'
++PROCESSES={
++    SUPERVISOR:(None,1,['-Bu','operations/pipeline.py',VERIFICATION,PARENT_ID]),
++    TRAINER:(None,SUPERVISOR,['-Bu','run.py','formal',PARENT_ID,'--service','retriever_'+PARENT_ID]),
++    E5:(None,SUPERVISOR,['-Bu','support/dense_cpu_server.py']),
++    LAUNCH:(None,TRAINER,['-Bu','-m','tips.launch'])}
++ATTEMPT=PARENT/'attempts/redacted'
++LATEST=PARENT/'latest.json'
++
++def verify_pid(pid):
++    start,ppid,args=PROCESSES[pid]
++    p=Path('/proc')/str(pid)
++    stat=(p/'stat').read_text().split()
++    cmdline=(p/'cmdline').read_bytes().decode().split('\0')
++    ensure((p/'cwd').resolve()==PARENT_ROOT and cmdline==[sys.executable,*args,'']
++           and int(stat[0])==pid and stat[2] not in ('T','t','Z','X') and int(stat[3])==ppid
++           and int(stat[4])==int(stat[5])==SUPERVISOR and int(stat[21])==start
++           and (p/'exe').resolve()==Path(sys.executable).resolve(),f'parent PID {pid} changed')
++
++def verify_live():
++    ensure(socket.gethostname()==HOST and Path.cwd()==ROOT and PARENT.resolve()==PARENT,'host or path')
++    stat=read(STATUS)
++    ensure(stat['stage']=='training' and stat['pid']==SUPERVISOR and stat['trainer']==TRAINER
++           and stat['run_id']==PARENT_ID and stat['completed']<=CUT
++           and read(ATTEMPT/'start.json')['health']['pid']==E5,'parent no longer training')
++    for pid in PROCESSES:verify_pid(pid)
++    ensure(not any(p.exists() for p in (PARENT/'STOP_REASON.json',PARENT/'tool_failures.jsonl',
++               ATTEMPT/'failure.json',ATTEMPT/'end.json')),'parent stopped or failed')
++    return stat
++
++def released(pid):
++    p=Path('/proc')/str(pid)/'stat'
++    try:s=p.read_text().split()
++    except (ProcessLookupError,FileNotFoundError):return True
++    return int(s[21])!=PROCESSES[pid][0] or s[2] in ('Z','X')
++
++def note(stage,**details):
++    record=dict(stage=stage,at=time.time(),pid=os.getpid(),parent=PARENT_ID,child=CHILD_ID,
++                boundary=CUT,**details)
++    print(json.dumps(record),flush=True)
++    write(HANDOFF/'status.json',record)
++    with (HANDOFF/'events.jsonl').open('a') as out:
++        out.write(json.dumps(record)+'\n')
++        out.flush()
++        os.fsync(out.fileno())
++    return record
++
++def check_window():
++    ensure(read(LATEST)['step']==CUT and not (PARENT/f'transactions/{CUT+1}.json').exists()
++           and not (PARENT/f'turns/{CUT+1}.json').exists()
++           and not (PARENT/'STOP_REASON.json').exists() and not (PARENT/'tool_failures.jsonl').exists()
++           and -1 < time.time()-LATEST.stat().st_mtime < 7,'missed exact checkpoint window')
++
++def handoff(code,proof_sha):
++    check_window()
++    verify_live()
++    fresh()
++    ensure(check_code()==code and sha(CPU)==proof_sha,'continuation changed')
++    md=clean_boundary()
++    path=PARENT/f'checkpoints/{CUT}/commit.json'
++    cmd=note('intent',target_pid=LAUNCH,identity=PROCESSES[LAUNCH],code=code,checkpoint_sha=sha(path),
++             adam_steps=[x['adam_steps'] for x in md['ranks']],tx_sha=sha(PARENT/f'transactions/{CUT}.json'),
++             reason='Requested continuation after checkpoint 100. Expected nonzero exit of parent launch.')
++    write(HANDOFF/'intent.json',cmd)
++    verify_live()
++    ensure(md==clean_boundary(),'parent changed')
++    check_window()
++    verify_pid(LAUNCH)
++    raise PermissionError('Historical process handoff disabled in the published archive')
++    note('sent_term_to_verified_launcher',target_pid=LAUNCH,seconds_after_commit=time.time()-LATEST.stat().st_mtime)
++    # No retries and no signals to the supervisor, retriever, Ray workers or any other process.
++    deadline=time.monotonic()+600
++    reason='process shutdown'
++    while time.monotonic()<deadline:
++        time.sleep(3)
++        ensure(read(LATEST)['step']==CUT and not (PARENT/f'transactions/{CUT+1}.json').exists(),
++               'parent crossed boundary')
++        if not all(released(pid) for pid in PROCESSES):continue
++        status=read(STATUS)
++        ensure(status['stage']=='stopped' and status['completed']==CUT
++               and status['reason'].startswith('training stopped, exit code ')
++               and (ATTEMPT/'failure.json').is_file(),'unexpected parent exit')
++        failure=read(ATTEMPT/'failure.json')
++        ensure(failure['reason'].startswith('trainer exit ') and failure['automatic_retries']==0,
++               'unrelated trainer failure')
++        try:
++            cards=free_gpus()
++            with socket.socket() as sock:sock.bind(('127.0.0.1',18761))
++        except (OSError,RuntimeError) as exc:
++            reason=str(exc)
++            continue
++        ensure(md==clean_boundary() and cmd['checkpoint_sha']==sha(path) and
++               cmd['tx_sha']==sha(PARENT/f'transactions/{CUT}.json'),'boundary did not hold')
++        record=note('parent_released',code=code,original_failure=failure,original_status=status,cards=cards,
++                    resource=sample(),no_pending=True,checkpoint_sha=sha(path))
++        write(HANDOFF/'released.json',record)
++        return
++    raise TimeoutError('handoff did not release resources: '+reason)
++
++def diagnostic():
++    free_gpus()
++    env=dict(os.environ,CUDA_VISIBLE_DEVICES='0,1,2,3,4,5,6,7')
++    with (HANDOFF/'equal_work.log').open('x') as log:
++        subprocess.run([sys.executable,'-Bu','operations/equal_work.py'],check=True,env=env,
++                       stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,timeout=180)
++    result=json.loads(next(s for s in reversed((HANDOFF/'equal_work.log').read_text().splitlines())
++                           if s.startswith('{"n":')))
++    write(HANDOFF/'equal_work.json',result)
++    note('matched_compute',relative=result['relative_to_other_six'])
++    for _ in range(30):
++        try:free_gpus();return
++        except RuntimeError:time.sleep(2)
++    raise RuntimeError('diagnostic GPU contexts not released')
++
+ def preview():
+     fresh()
+-    clean_boundary()
+-    cfg,resolved=plan()
+-    ensure(read(STORE/'verified.json')['files']['checkpoints']['commit.json'],'copy receipt')
+-    with socket.socket() as sock:sock.bind(('127.0.0.1',18761))
+-    free_gpus()
+-    print('READY',CHILD_ID,CUT,cfg['commit'],flush=True)
+-    return cfg['commit']
++    verify_live()
++    cfg,unused=plan()
++    current=read(LATEST)['step']
++    ensure(50<=current<CUT,'must be armed before target checkpoint')
++    complete(PARENT,50)
++    return dict(code=cfg['commit'],observed=current,cpu_sha=sha(CPU),target=CUT,approval='continuation only')
++
++def watch(ready):
++    code=ready['code']
++    note('armed',**ready)
++    previous=None
++    deadline=time.monotonic()+4*3600
++    while time.monotonic()<deadline:
++        i=read(LATEST)['step']
++        ensure(i<=CUT,'missed target checkpoint')
++        if i==CUT:
++            handoff(code,ready['cpu_sha'])
++            diagnostic()
++            note('continuation_supervised',code=code)
++            continue_training(code)
++            note('completed',code=code)
++            return
++        if i!=previous:
++            verify_live()
++            ensure(previous is None or i>previous,'parent regressed')
++            ensure(check_code()==code and sha(CPU)==ready['cpu_sha'],'new code or tests changed')
++            if i==CUT-1:
++                fresh()
++                evidence()
++            note('waiting_for_checkpoint',observed=i,code=code)
++            previous=i
++        if (PARENT/'STOP_REASON.json').exists() or released(LAUNCH):
++            raise RuntimeError('parent stopped before checkpoint')
++        time.sleep(.25 if i==CUT-1 else 10.)
++    raise TimeoutError('parent did not complete checkpoint in four hours')
++
+ if __name__=='__main__':
+-    code=preview()
+-    if sys.argv[1:]==['--resume-600',code]:continue_training(code)
+-    elif sys.argv[1:]!=['--preview']:raise SystemExit('Expected --preview or --resume-600 COMMIT')
++    ready=preview()
++    if sys.argv[1:]==['--preview']:
++        print(json.dumps(ready))
++    elif sys.argv[1:]==['--handoff-100',ready['code']]:
++        HANDOFF.mkdir()
++        try:
++            watch(ready)
++        except BaseException as exc:
++            traceback.print_exc()
++            note('stopped',reason=str(exc)[:500],automatic_retries=0)
++            raise
++    else:raise SystemExit('expected --preview or --handoff-100 with a pinned commit')
+--- a/operations/pipeline.py
++++ b/operations/pipeline.py
+@@ -5,7 +5,7 @@
+ from serve import start_service,health,close
+ from results import (ROOT,read,write,require,sha,evaldir,evaluation,OLD,summarize,compare,phase_stats)
+ from tips.limits import ALPHA
+-from tips.lineage import FIRST,PARENT,CHILD,CUT,CHILD_ID,ensure,no_unresolved_updates
++from tips.lineage import PARENT,CHILD,CUT,CHILD_ID,ensure,no_unresolved_updates
+ from ranks import save as rank_stats
+ from throughput import performance
+ 
+@@ -24,13 +24,10 @@
+                 x['trajectories']==320 and x['alpha']==ALPHA and x['teacher']['version']==(i-1)//200*200
+                 and x['next_teacher']==i//200*200 and not x.get('stop_reason'),'incomplete schedule')
+         if i%50==0 or i%335==0:
+-            md=read((FIRST if i<=100 else PARENT if i<CUT else r)/'checkpoints'/str(i)/'commit.json')
++            md=read((PARENT if i<=CUT else r)/'checkpoints'/str(i)/'commit.json')
+             require(md['step']==i and md['teacher']==x['next_teacher'] and
+                     sorted(u['rank'] for u in md['ranks'])==list(range(8)),'checkpoint mismatch')
+     no_unresolved_updates(r,1005)
+-    for x in rows[CUT:]:
+-        require('contrast_groups' in x and (r/f"performance/after_adam_{x['step']}.json").exists(),
+-                'missing eight-rank record')
+     for step in (CUT+1,CUT+2):
+         receipt=read(r/'performance'/f'validated_{step}.json')
+         require(receipt['step']==step and receipt['before_optimizer'] and len(receipt['ranks'])==8,
+@@ -47,8 +44,7 @@
+ 
+ def continue_training(code):
+     from bridge import fresh,prepare,SERVICE,REPORT,HANDOFF,check_code
+-    require(code==check_code(),'continuation code changed')
+-    free_gpus()
++    require(read(HANDOFF/'released.json')['code']==code==check_code(),'unverified handoff')
+     fresh()
+     fid,r,d,report=CHILD_ID,CHILD,SERVICE,REPORT
+     report.mkdir(parents=True)
+@@ -69,7 +65,7 @@
+             if (x['step']%50==0 or x['step']%335==0) and 'checkpoint_s' not in x:break
+             rows.append(x)
+             note('training',latest=phase_stats([x]),teacher=x['teacher']['version'],trainer=trainer.pid)
+-            if len(rows)%25==0 or len(rows) in (601,602,603,608,610,801,802,1001,1002):
++            if len(rows)%25==0 or len(rows) in (101,102,103,105,110,115,201,202):
+                 summarize(r,rows)
+                 rank_stats(r,r/'analysis')
+                 performance(r,len(rows))
+--- a/operations/replay608.py
++++ /dev/null
+@@ -1,58 +0,0 @@
+-"""Reconstruct the *monitor* at unit PPO ratio. No model, generation or optimizer."""
+-import json,os,statistics
+-from pathlib import Path
+-from unittest.mock import patch
+-import torch
+-from pin import ROOT,sha
+-from tips.lineage import PARENT,read,ensure,stopped_source
+-from tips.probe import observe
+-from tips.rank_metrics import PRE,local,merge,contrast_count
+-from results import write
+-
+-def audit():
+-    stopped_source()
+-    rows=read(PARENT/'turns/608.json')
+-    x=read(PARENT/'transactions/608.json')
+-    seen=contrast_count(rows)
+-    ensure(len(rows)==320 and seen==2 and x['actor']['actor/tips_pg_change']==0,'source batch changed')
+-    hist=[]
+-    for i in (101,102):
+-        data=[[v for v in map(json.loads,(PARENT/f'probe_rank{j}.jsonl').read_text().splitlines())
+-               if v['step']==i] for j in range(8)]
+-        vals=[statistics.mean(q['max_pg_change'] for q in items) for items in data]
+-        reported=read(PARENT/f'transactions/{i}.json')['actor']['actor/tips_pg_change']
+-        ensure([len(row) for row in data]==[20]*8 and abs(vals[0]-reported)<1.e-16 and
+-               abs(statistics.mean(vals)-reported)>1.e-16,'historical probe evidence')
+-        hist.append(dict(step=i,logged=reported,rank0=vals[0],eight=statistics.mean(vals)))
+-    ranks=[]
+-    with patch.dict(os.environ,TIPS_MODE='monitor_replay',TIPS_RESUME='0'):
+-        for rank in range(8):
+-            obs={}
+-            for i in range(rank*40,(rank+1)*40,2):
+-                pair=rows[i:i+2]
+-                width=max(e['end'] for row in pair for e in row['events'])
+-                adv=torch.zeros(2,width)
+-                bonus=torch.zeros_like(adv)
+-                mask=torch.zeros_like(adv)
+-                for j,row in enumerate(pair):
+-                    for e in row['events']:
+-                        k=slice(e['start'],e['end'])
+-                        adv[j,k]=e['advantage']
+-                        bonus[j,k]=e['process_advantage']
+-                        mask[j,k]=1
+-                old=torch.zeros_like(adv)
+-                observe(608,obs,old,old,adv,bonus,mask,.2,20)
+-            # Constant probe inputs only. No inference about the missing actual ratios.
+-            for k in ['pg_clipfrac','pg_loss','ppo_kl','entropy_loss']:obs['actor/'+k]=[0.]*20
+-            obs.update({'actor/kl_loss':0.,'actor/kl_coef':.001})
+-            ranks.append(local(608,rank,obs,PRE))
+-    merged=merge(ranks,PRE,608,True)
+-    ensure(ranks[0]['changed']==0 and merged['actor/tips_pg_change']>0,'rank aggregation failed')
+-    return dict(passed=True,step=608,source=PARENT.name,turns_sha=sha(PARENT/'turns/608.json'),
+-        mode='Stored advantages and action masks, synthetic unit PPO ratio. Actual old per-rank gradients unavailable.',
+-        archived=hist,contrast_groups=seen,unit_ratio_changed=[v['changed'] for v in ranks],
+-        unit_ratio_global=merged['actor/tips_pg_change'])
+-if __name__=='__main__':
+-    d=audit()
+-    write(ROOT/'reports/probe_replay.json',d)
+-    print(json.dumps(d))
+--- a/operations/results.py
++++ b/operations/results.py
+@@ -28,7 +28,7 @@
+     if not rows:return
+     tmp=path.with_suffix('.writing')
+     with tmp.open('w',newline='') as f:
+-        w=csv.DictWriter(f,fieldnames=list(dict.fromkeys(k for row in rows for k in row)))
++        w=csv.DictWriter(f,fieldnames=list(rows[0]))
+         w.writeheader()
+         w.writerows(rows)
+     tmp.replace(path)
+@@ -101,8 +101,8 @@
+             maxima[v]=max(maxima[v],g['peak_'+k+'_bytes']/GIB)
+     lineage=run/'provenance/lineage.json'
+     if lineage.is_file():
+-        from tips.lineage import PARENT,FIRST,CHILD
+-        parent=resources(PARENT if run==CHILD else FIRST)
++        from tips.lineage import PARENT
++        parent=resources(PARENT)
+         for key,value in parent.items():
+             if key in ('sampling_seconds','failcnt_change'):maxima[key]+=value
+             else:maxima[key]=max(maxima[key],value)
+@@ -177,7 +177,7 @@
+ 
+ 运行编号 {run.name}。从 Qwen2.5-3B Base 开始，共 1,005 次更新，每次 64 个训练问题，每题 5 条轨迹。α 固定为 0.015662371410197457。每 200 次更新后切换同源冻结教师。终局 EM 采用原 GRPO 处理，过程信用按题目和实际执行检索的次序在同组内中心化，仅进入相应模型动作段。
+ 
+-第 1–100 步来自 tips_grpo_b64_20261212_v1，101–600 步来自 tips_grpo_b64_20261213_c100。原运行的第 608 步已执行优化器更新，在仅取首卡的梯度检测中停训。旧 601–608 的记录均保留在原目录，不计入本条训练轨迹。续训从第 600 步检查点恢复，重走 601–608。自第 601 步起，监控汇总八卡的策略梯度变化并逐卡检查优化器计数。早期局部梯度探针与新监控的统计范围不同。各阶段原始记录见 provenance 下的 lineage.json 与 prior_lineage.json，资源峰值含历史尝试。第 101 步起优化了多轮概率计算、检索并发、语料读取与冻结教师缓存。
++第 1–100 步来自 {read(run/'provenance/lineage.json')['parent']}，原始轨迹与日志保留在对应目录。第 101 步起从第 100 步已提交的八卡检查点恢复。训练中途改变了执行路径，涉及多轮概率计算、检索并发、语料读取与冻结教师缓存。前两步概率核对记录和检索回放结果见 performance 与 provenance。资源峰值合并两个阶段。运行前后数据、生成长度和平台负载可能变化，不能据此分离各项优化的因果效果。
+ 
+ ## 固定 480 题的结果
+ 
+--- a/operations/stage600.py
++++ /dev/null
+@@ -1,66 +0,0 @@
+-"""Stage the only authorized parent snapshot. No source writes or parameter conversion."""
+-import json,os,hashlib,time
+-from pin import ROOT,sha
+-from pathlib import Path
+-SOURCE=ROOT.parent/'tips_search_r1_perf/runs/tips_grpo_b64_20261213_c100'
+-STORE=ROOT/'reports/import600'
+-CHECKPOINT='44bcfd433f961271c43e1992e348b02b2f7708f348cf2dfa4a2434e6c67989b8'
+-def copy(src,out,h):
+-    d=hashlib.sha256()
+-    with src.open('rb') as a,out.open('xb') as b:
+-        while chunk:=a.read(8*1024**2):
+-            d.update(chunk)
+-            if b.write(chunk)!=len(chunk):raise IOError('short copy')
+-        b.flush()
+-        os.fsync(b.fileno())
+-        os.posix_fadvise(b.fileno(),0,0,os.POSIX_FADV_DONTNEED)
+-    if d.hexdigest()!=h or sha(out)!=h:raise RuntimeError('digest mismatch '+out.name)
+-    with out.open('rb') as f:os.posix_fadvise(f.fileno(),0,0,os.POSIX_FADV_DONTNEED)
+-    print('verified',out.name,out.stat().st_size,flush=True)
+-def expected(root):
+-    md=root/'checkpoints/600/commit.json'
+-    if sha(md)!=CHECKPOINT:raise ValueError('unrecognized checkpoint')
+-    c=json.loads(md.read_text())
+-    teacher=root/'exports/600/source.json'
+-    if sha(teacher)!=c['teacher_sha']:raise ValueError('unrecognized teacher')
+-    s=json.loads(teacher.read_text())
+-    if not (s['config']==sha(SOURCE/'config.json')==c['config'] and
+-            c['step']==c['teacher']==s['step']==600 and s['source']=='updated_actor'):
+-        raise ValueError('source metadata')
+-    ranks={f"rank{x['rank']}.pt":x['digest'] for x in c['ranks'] if x['adam_steps']==[600]}
+-    if set(ranks)!={f'rank{i}.pt' for i in range(8)}:raise ValueError('Adam counters')
+-    return {'checkpoints':dict(ranks,**{'driver.pt':c['driver'],'commit.json':CHECKPOINT}),
+-        'exports':dict(s['files'],**{'source.json':c['teacher_sha']})}
+-def stage():
+-    files=expected(SOURCE)
+-    stats={}
+-    for kind,items in files.items():
+-        src=SOURCE/kind/'600'
+-        dst=STORE/kind/'600'
+-        dst.mkdir(parents=True)
+-        if {p.name for p in src.iterdir()}!=set(items):raise ValueError('file list')
+-        for name,digest in items.items():
+-            p=src/name
+-            if p.is_symlink() or not p.is_file() or p.parent!=src:raise ValueError('unexpected input')
+-            copy(p,dst/name,digest)
+-            st=(dst/name).stat()
+-            stats[kind+'/'+name]=[st.st_ino,st.st_size,st.st_mtime_ns]
+-    if expected(STORE)!=files:raise ValueError('changed during copy')
+-    with (STORE/'verified.json').open('x') as out:
+-        json.dump(dict(source=str(SOURCE),files=files,stats=stats,time=time.time()),out,indent=2)
+-    print('STAGING_COMPLETE',flush=True)
+-def attach(run):
+-    verified=json.loads((STORE/'verified.json').read_text())
+-    if not verified['files']==expected(STORE)==expected(SOURCE):raise ValueError('staged digest manifest')
+-    for kind,items in verified['files'].items():
+-        src=STORE/kind/'600'
+-        for name in items:
+-            p=src/name
+-            st=p.stat()
+-            if p.is_symlink() or verified['stats'][kind+'/'+name]!=[st.st_ino,st.st_size,st.st_mtime_ns]:
+-                raise ValueError('staged file changed')
+-        if (run/kind/'600').exists():raise FileExistsError(kind)
+-    for kind in verified['files']:
+-        (STORE/kind/'600').rename(run/kind/'600')
+-    if expected(run)!=verified['files']:raise ValueError('invalid import')
+-if __name__=='__main__':stage()
+--- a/operations/status.py
++++ b/operations/status.py
+@@ -35,7 +35,7 @@
+               'queries',latest['queries'],'valid fraction',latest['valid_query_ratio'],
+               'zero-search',latest['zero_search_fraction'],'grad',latest['actor']['actor/grad_norm'],
+               'parameter change',latest['actor']['actor/param_probe_delta'],'flags',latest['alerts'])
+-        w=[x for x in w if x['step']>=603]
++        w=[x for x in w if x['step']>=103]
+         if len(w)>1 and i<1005 and event['stage']=='training':
+             elapsed=(r/f'transactions/{i}.json').stat().st_mtime-(r/f'transactions/{w[0]["step"]}.json').stat().st_mtime
+             print('recent seconds/update',round(elapsed/(len(w)-1),2),'rough remaining hours',
+--- a/operations/throughput.py
++++ b/operations/throughput.py
+@@ -25,10 +25,10 @@
+ 
+ def performance(r,last):
+     out=r/'analysis'
+-    old=timing(PARENT,list(range(CUT-20,CUT)))
+-    new=timing(r,list(range(max(CUT+3,last-19),last+1)))
++    old=timing(PARENT,list(range(80,CUT)))
++    new=timing(r,list(range(max(103,last-19),last+1)))
+     receipts=[]
+-    for step in (601,602):
++    for step in (101,102):
+         if last<step:continue
+         x=read(r/'performance'/f'validated_{step}.json')
+         records=[]
+@@ -40,11 +40,11 @@
+           per_rank_shadow_s=[z['shadow_seconds'] for z in x['ranks']],
+           microbatches=len(records),excluded_gradient_nonzero=sum(z['excluded_nonzero'] for z in records),
+           nonzero_credits=sum(z['nonzero'] for z in records)))
+-    diag=read(PARENT.parents[1]/'reports/cutover/equal_work.json')
++    diag=read(ROOT/'reports/cutover/equal_work.json')
+     recent=read(out/'rank_summary.json')['recent']
+-    cp=read(r/'restored_600.json')
++    cp=read(r/'restored_100.json')
+     report=dict(through_step=last,parent=PARENT.name,restored=cp,
+-       historical_matched_compute_ratio=diag['relative_to_other_six'],last_rank_counts=recent['last_counts'],
++       matched_compute_ratio=diag['relative_to_other_six'],last_rank_counts=recent['last_counts'],
+        parent_timing=old,continuation_timing=new,probability_checks=receipts,
+        retrieval=read(r/'provenance/retrieval_validation.json'),
+        caveat='First two updates are protocol checks. Windows have different examples, lengths and platform load.')
+--- a/tests/test_bridge.py
++++ b/tests/test_bridge.py
+@@ -1,72 +1,78 @@
+-"""Read-only parent validation, guarded recovery and cross-rank telemetry."""
+-import sys,unittest
++"""Temporary, synthetic checkpoint receipts. The live run remains read-only."""
++import json,os,sys,tempfile,time,unittest
++from pathlib import Path
+ from unittest.mock import patch
+ from pin import ROOT,sha
+-from tips.lineage import PARENT,CUT,read,stopped_source,snapshot_config,CHILD,CK_SHA
+-from tips.limits import check_trend
+-from tips.rank_metrics import PRE,POST,merge,local,contrast_count
++from tips.state import dump
++from tips.lineage import PARENT,CUT,read
++from tips.limits import ALPHA
+ sys.path.insert(0,str(ROOT/'operations'))
+-import bridge,stage600
++import bridge,cutover
+ sys.path.pop(0)
+ 
+ class Safety(unittest.TestCase):
+-    def test_source(self):
+-        stopped_source()
+-        self.assertEqual(bridge.clean_boundary()['step'],600)
+-        files=stage600.expected(PARENT)
+-        self.assertEqual(files['checkpoints']['commit.json'],CK_SHA)
+-        self.assertEqual(len(files['checkpoints']),10)
+-        self.assertEqual(sum(k.endswith('.safetensors') for k in files['exports']),14)
++    def setUp(self):
++        tmp=tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        self.r=r=Path(tmp.name)/'parent'
++        for d in ['turns','transactions','checkpoints/50','checkpoints/100']:
++            (r/d).mkdir(parents=True)
++        (r/'config.json').write_bytes((PARENT/'config.json').read_bytes())
++        c=r/'checkpoints/100'
++        self.md=dict(step=CUT,teacher=0,alpha=ALPHA,config=sha(r/'config.json'),ranks=[],
++                teacher_sha=sha(ROOT/'configs/assets.lock.json'))
++        p=c/'driver.pt'
++        p.write_bytes(b'driver')
++        self.md['driver']=sha(p)
++        total=0
++        for j in range(8):
++            f=c/f'rank{j}.pt'
++            total+=f.write_bytes(b'mock rank '+str(j).encode())
++            self.md['ranks'].append(dict(rank=j,size=f.stat().st_size,digest=sha(f),adam_steps=[CUT]))
++        dump(c/'commit.json',self.md)
++        for i in range(1,CUT+1):
++            row=dict(step=i,status='updated',actual_updates=i,next_teacher=0,teacher=dict(version=0),
++                     alpha=ALPHA,actor={'actor/adam_step':i,'actor/optimizer_steps_this_batch':1.,
++                     'actor/param_probe_delta':1.e-7,'actor/grad_norm':.7})
++            if i==CUT:row.update(checkpoint_s=1,checkpoint_bytes=total)
++            dump(r/f'transactions/{i}.json',row)
++            dump(r/f'turns/{i}.json',[])
++        dump(r/'latest.json',row)
+ 
+-    def test_tampered_counter(self):
+-        raw=bridge.read
+-        def changed(p):
+-            doc=raw(p)
+-            if p.name=='commit.json':doc['ranks'][1]['adam_steps']=[599]
+-            return doc
+-        with patch.object(bridge,'read',changed),self.assertRaises(ValueError):
+-            bridge.complete(PARENT,CUT)
++    def test_adam_counter_and_partial(self):
++        self.assertEqual(bridge.clean_boundary(self.r),self.md)
++        self.md['ranks'][2]['adam_steps']=[99]
++        dump(self.r/'checkpoints/100/commit.json',self.md)
++        with self.assertRaises(ValueError):bridge.clean_boundary(self.r)
++        self.md['ranks'][2]['adam_steps']=[100]
++        dump(self.r/'checkpoints/100/commit.json',self.md)
++        (self.r/'checkpoints/100.partial').mkdir()
++        with self.assertRaises(ValueError):bridge.clean_boundary(self.r)
+ 
+-    def test_source_pin(self):
+-        with patch.object(stage600,'CHECKPOINT','0'*64),self.assertRaises(ValueError):
+-            stage600.expected(PARENT)
++    def test_missing_shard(self):
++        (self.r/'checkpoints/100/rank3.pt').rename(self.r/'rank3.tmp')
++        with self.assertRaises(ValueError):bridge.clean_boundary(self.r)
+ 
+-    def test_snapshot_exception_scoped(self):
+-        self.assertEqual(snapshot_config(PARENT,600),sha(PARENT/'config.json'))
+-        self.assertEqual(snapshot_config(PARENT,800),sha(PARENT/'config.json'))
++    def test_only_current_window(self):
++        with patch.object(cutover,'PARENT',self.r),patch.object(cutover,'LATEST',self.r/'latest.json'):
++            cutover.check_window()
++            with patch.object(time,'time',return_value=time.time()+11),self.assertRaises(ValueError):
++                cutover.check_window()
++            dump(self.r/'transactions/101.json',dict(status='pending'))
++            with self.assertRaises(ValueError):cutover.check_window()
++            with self.assertRaises(ValueError):bridge.clean_boundary(self.r)
+ 
+-    def setUp(self):
+-        self.inputs={'actor/'+k:[0.]*20 for k in PRE}
+-        self.rows=[local(608,i,self.inputs,PRE) for i in range(8)]
+-    def test_nonzero_on_rank7(self):
+-        self.rows[7].update(tips_pg_change=.001,tips_changed_tokens_per_micro=1,changed=20,max_change=.004)
+-        out=merge(self.rows,PRE,608,True)
+-        self.assertAlmostEqual(out['actor/tips_pg_change'],.001/8)
+-        self.assertAlmostEqual(out['actor/tips_changed_tokens_per_micro'],.125)
+-    def test_global_zero(self):
+-        with self.assertRaisesRegex(RuntimeError,'global segment'):merge(self.rows,PRE,608,True)
+-        self.rows[2]['pg_clipfrac']=.01
+-        merge(self.rows,PRE,608,True)
+-    def test_duplicate_missing_nonfinite_and_bad_logp(self):
+-        for rows in [self.rows[1:],self.rows[:7]+[self.rows[1]],
+-                     self.rows[:7]+[dict(self.rows[7],old_abs_error=.11)],
+-                     self.rows[:7]+[dict(self.rows[7],old_abs_error=float('nan'))]]:
+-            with self.assertRaises(RuntimeError):merge(rows,PRE,608,False)
+-    def test_wrong_adam(self):
+-        metrics={'actor/'+k:1 for k in POST}
+-        metrics['actor/adam_step']=[608]
+-        after=[local(608,i,metrics,POST) for i in range(8)]
+-        merge(after,POST,608,False)
+-        after[6]['adam_step']=607
+-        with self.assertRaisesRegex(RuntimeError,'Adam'):merge(after,POST,608,False)
+-    def test_no_genuine_contrast(self):
+-        rows=[dict(uid='x',events=[dict(http=True,delta=.3)]) for i in range(5)]
+-        self.assertEqual(contrast_count(rows),0)
+-        merge(self.rows,PRE,608,False)
+-        record=read(PARENT/'transactions/608.json')
+-        record['contrast_groups']=0
+-        h=[]
+-        for _ in range(9):check_trend(h,record)
+-        with self.assertRaisesRegex(RuntimeError,'no_segment_credit'):check_trend(h,record)
+-        rows[-1]['events'][0]['delta']=.30000000000000004
+-        self.assertEqual(contrast_count(rows),1)
++    def test_identity_before_signal(self):
++        pid=os.getpid()
++        with patch.dict(cutover.PROCESSES,{pid:(0,0,[])}):
++            with self.assertRaisesRegex(ValueError,'changed'):cutover.verify_pid(pid)
++
++    def test_clone_and_detect_corruption(self):
++        child=self.r.parent/'child'
++        (child/'checkpoints').mkdir(parents=True)
++        with patch.object(bridge,'CHILD',child),patch.object(bridge,'PARENT',self.r):
++            bridge.import_checkpoint(self.md)
++        for file in (self.r/'checkpoints/100').iterdir():
++            self.assertEqual(sha(file),sha(child/'checkpoints/100'/file.name))
++        with self.assertRaisesRegex(ValueError,'digest mismatch'):
++            bridge.copy_checked(self.r/'checkpoints/100/rank1.pt',child/'tmp','a'*64)
+--- a/tips/driver.py
++++ b/tips/driver.py
+@@ -84,9 +84,6 @@
+              zero_search_fraction=sum(len(p)==1 for p in phis)/len(phis),
+              incomplete_fraction=sum(not s or s[-1]['action']!='answer' for s in ev)/len(ev),
+              tool_failures=0)
+-        if self.cfg['mode']=='formal':
+-            from tips.rank_metrics import contrast_count
+-            self.record['contrast_groups']=contrast_count(rows)
+         annotate(self.record,[x['events'] for x in rows],load(self.run/'logs/agent_audit/latest_agent_status.json'))
+         self.record['obs_tokens']=int(((~m)&b['attention_mask'][:,-m.shape[1]:].bool()).sum())
+         self.record['policy_tokens']=int(m.sum())
+@@ -102,7 +99,6 @@
+             raise ValueError('loss mask')
+         if self.cfg['mode']=='formal':
+             from tips.fastpath import validate_records
+-            data.meta_info['tips_expect_credit']=bool(self.record['contrast_groups'] and self.record['affected_tokens'])
+             validate_records(self.run,step,max(len(s) for s in data.non_tensor_batch['tips_events']))
+         tx=self.run/'transactions'/f'{step}.json'
+         with tx.open('x') as f:json.dump({'step':step,'status':'pending'},f)
+--- a/tips/limits.py
++++ b/tips/limits.py
+@@ -59,8 +59,7 @@
+     if q>=20 and record['valid_query_ratio']<=.01:flags.append('valid_query_le_1pct')
+     if q>=20 and (record['delta']['absolute_mean']>1 or record['delta']['abs_max']>10):
+         flags.append('information_outlier')
+-    if q>=20 and (not record['affected_tokens'] or not record.get('contrast_groups',1)):
+-        flags.append('no_segment_credit')
++    if q>=20 and not record['affected_tokens']:flags.append('no_segment_credit')
+     if a['actor/grad_norm']==0:flags.append('zero_gradient')
+     if a['actor/lr_used']>0 and a['actor/param_probe_delta']==0:flags.append('unchanged_probe')
+     return flags
+@@ -70,7 +69,7 @@
+     a=record['actor']
+     if a['actor/adam_step']!=record['step'] or a['actor/optimizer_steps_this_batch']!=1:
+         raise RuntimeError('Adam step disagrees with transaction')
+-    if a['actor/old_abs_error']>.1 or (record.get('contrast_groups',1) and record['affected_tokens'] and a['actor/tips_pg_change']==0 and a['actor/pg_clipfrac']==0):
++    if a['actor/old_abs_error']>.1 or (record['affected_tokens'] and a['actor/tips_pg_change']==0 and a['actor/pg_clipfrac']==0):
+         raise RuntimeError('policy log probability or segment gradient mismatch')
+     record['alerts']=alerts(record)
+     history.append(record['alerts'])
+--- a/tips/lineage.py
++++ b/tips/lineage.py
+@@ -2,14 +2,11 @@
+ from pin import ROOT,sha
+ import json
+ 
+-FIRST=ROOT.parent/'tips_search_r1/runs/tips_grpo_b64_20261212_v1'
+-PARENT_ID='tips_grpo_b64_20261213_c100'
+-CHILD_ID='tips_grpo_b64_20261214_c600'
+-BASE_COMMIT='b28f359f43679966a6b76af5521b748cda3c8abd'
+-CUT=600
+-PARENT_ROOT=ROOT.parent/'tips_search_r1_perf'
+-STOP_SHA='3fe99fc57453bf232fa5fe55b7c16e8cb53e928e57bc21c5c63a446729144f05'
+-CK_SHA='44bcfd433f961271c43e1992e348b02b2f7708f348cf2dfa4a2434e6c67989b8'
++PARENT_ID='tips_grpo_b64_20261212_v1'
++CHILD_ID='tips_grpo_b64_20261213_c100'
++BASE_COMMIT='1ea82768ed17cf233d1389191f1324040c95a9b7'
++CUT=100
++PARENT_ROOT=ROOT.parent/'tips_search_r1'
+ PARENT=PARENT_ROOT/'runs'/PARENT_ID
+ CHILD=ROOT/'runs'/CHILD_ID
+ VERIFICATION='verify_b64_20261212_v2'
+@@ -53,33 +50,13 @@
+            and seal['assets']==cfg['assets']==sha(ROOT/'configs/assets.lock.json')
+            and seal['parent_tx']==sha(PARENT/f'transactions/{CUT}.json')
+            and seal['resolved_sha']==sha(run/'resolved.json'),'version or boundary drift')
+-    ensure(seal['checkpoint']==CK_SHA and seal['failure_sha']==STOP_SHA and
+-           seal['teacher_sha']==sha(run/'exports/600/source.json')==read(run/'checkpoints/600/commit.json')['teacher_sha'],
+-           'unverified teacher or source')
+     same_recipe(read(PARENT/'config.json'),cfg)
+ 
+ def source_config(run,step,current):
+     if step!=CUT:return current
+     gate=read(ROOT/'reports/authorization'/f'{run.name}.json')
+     validate_link(run,read(run/'config.json'),gate)
+-    stopped_source()
++    no_unresolved_updates(PARENT,CUT)
+     no_unresolved_updates(run,CUT)
++    ensure(read(PARENT/'latest.json')['step']==CUT,'source advanced')
+     return sha(PARENT/'config.json')
+-
+-def stopped_source():
+-    status=read(PARENT_ROOT/'reports/operations'/PARENT_ID/'status.json')
+-    ensure(status['stage']=='stopped' and status['completed']==607 and
+-           read(PARENT/'latest.json')==read(PARENT/'transactions/607.json') and
+-           sha(PARENT/'STOP_REASON.json')==sha(PARENT/'transactions/608.json')==STOP_SHA and
+-           read(PARENT/'STOP_REASON.json')['actual_updates']==608 and
+-           sha(PARENT/'checkpoints/600/commit.json')==CK_SHA and
+-           {p.name for p in (PARENT/'transactions').iterdir()}=={f'{i}.json' for i in range(1,609)}
+-           and sha(PARENT/'provenance/lineage.json')==read(PARENT/'provenance/approval.json')['lineage_sha'],
+-           'unexpected stop or prior run moved')
+-
+-def snapshot_config(run,version):
+-    if run==CHILD and version==CUT:
+-        gate=read(ROOT/'reports/authorization'/f'{run.name}.json')
+-        validate_link(run,read(run/'config.json'),gate)
+-        return sha(PARENT/'config.json')
+-    return sha(run/'config.json')
+--- a/tips/probe.py
++++ b/tips/probe.py
+@@ -26,7 +26,7 @@
+     append_to_dict(metrics,{'actor/tips_changed_tokens_per_micro':record['nonzero'],
+                             'actor/tips_pg_change':record['max_pg_change'],
+                             'actor/old_abs_error':record['mean_abs_logp_error']})
+-    if os.environ.get('TIPS_MODE') in ('smoke','verification','formal'):
++    if os.environ.get('TIPS_MODE') in ('smoke','verification') or step <= int(os.environ.get('TIPS_RESUME',0))+2:
+         if record['nonzero']:
+             record.update(row=i,col=j,adv=float(adv[i,j]),bonus=float(bonus[i,j]),grad=float(shaped[i,j]),
+                           control=float(control[i,j]),logp=float(x.detach()[i,j]),old=float(old[i,j]))
+--- a/tips/rank_metrics.py
++++ /dev/null
+@@ -1,76 +0,0 @@
+-"""Gather only scalar telemetry. Never change loss tensors, sample placement or optimizer."""
+-import math
+-import os
+-from pathlib import Path
+-import torch
+-import torch.distributed as dist
+-from tips.state import dump
+-
+-WORLD=8
+-MICROS=20
+-PRE=('tips_changed_tokens_per_micro','tips_pg_change','old_abs_error','pg_clipfrac',
+-     'pg_loss','ppo_kl','entropy_loss','kl_loss','kl_coef')
+-POST=('grad_norm','lr_used','param_probe_delta','adam_step','optimizer_steps_this_batch','adam_state_entries')
+-
+-def contrast_count(rows):
+-    # Identical deltas may leave sub-ulp residues after mean subtraction.
+-    # Count actual differences before centering, with no numerical cutoff.
+-    groups={}
+-    for x in rows:
+-        ordinal=0
+-        for e in x['events']:
+-            if not e['http']:continue
+-            groups.setdefault((x['uid'],ordinal),set()).add(e['delta'])
+-            ordinal+=1
+-    return sum(len(v)>1 for v in groups.values())
+-
+-def require(ok,reason):
+-    if not ok:raise RuntimeError(reason)
+-
+-def local(step,rank,metrics,fields):
+-    values={'rank':rank,'step':step}
+-    for key in fields:
+-        seq=metrics['actor/'+key]
+-        if not isinstance(seq,(list,tuple)):seq=[seq]
+-        if fields==PRE and key not in ('kl_coef','kl_loss'):
+-            require(len(seq)==MICROS,'missing microbatch: '+key)
+-        values[key]=math.fsum(float(x) for x in seq)/len(seq)
+-    if fields==PRE:
+-        values['microbatches']=len(metrics['actor/tips_pg_change'])
+-        values['changed']=sum(metrics['actor/tips_changed_tokens_per_micro'])
+-        values['max_change']=max(metrics['actor/tips_pg_change'])
+-    return values
+-
+-def gather(values):
+-    require(dist.get_world_size()==WORLD,'wrong world')
+-    vector=torch.tensor(list(values.values()),device=torch.cuda.current_device(),dtype=torch.float64)
+-    slots=[torch.empty_like(vector) for _ in range(WORLD)]
+-    dist.all_gather(slots,vector)
+-    return [dict(zip(values,data)) for data in torch.stack(slots).cpu().tolist()]
+-
+-def merge(rows,fields,step,expect_credit):
+-    require([v['rank'] for v in rows]==list(range(WORLD)) and all(v['step']==step for v in rows),
+-            'missing, duplicate or stale rank')
+-    require(all(math.isfinite(v) for r in rows for v in r.values()),'nonfinite rank telemetry')
+-    if fields==PRE:
+-        require(all(r['microbatches']==MICROS for r in rows),'incomplete batch')
+-        require(all(r['old_abs_error']<=.1 for r in rows),'policy log probability mismatch')
+-        require(all((r['changed']>0)==(r['max_change']>0)==(r['tips_pg_change']>0) for r in rows),
+-                'inconsistent gradient evidence')
+-        if expect_credit and not any(r['changed']>0 or r['pg_clipfrac']>0 for r in rows):
+-            raise RuntimeError('global segment gradient mismatch')
+-    else:
+-        require(all(r['adam_step']==step and r['optimizer_steps_this_batch']==1 and
+-                    r['adam_state_entries']>0 for r in rows),'inconsistent Adam update')
+-        require(len(set(r['lr_used'] for r in rows))==1,'inconsistent learning rate')
+-    return {'actor/'+key:math.fsum(v[key] for v in rows)/WORLD for key in fields}
+-
+-def aggregate(metrics,step,fields,expect_credit=False):
+-    rank=dist.get_rank()
+-    rows=gather(local(step,rank,metrics,fields))
+-    if rank==0:
+-        phase='before' if fields==PRE else 'after'
+-        dump(Path(os.environ['TIPS_RUN'])/'performance'/f'{phase}_adam_{step}.json',
+-             dict(step=step,phase=phase,expect_credit=expect_credit,ranks=rows))
+-    # All ranks return identical actor metrics before DataProto.concat retains rank zero.
+-    metrics.update(merge(rows,fields,step,expect_credit))
+--- a/tips/snapshot_cache.py
++++ b/tips/snapshot_cache.py
+@@ -19,11 +19,10 @@
+     """A cache hit requires the same committed version and unchanged source files."""
+     if version<=0:raise ValueError('only actor snapshots can be cached')
+     p=Path(run)/'exports'/str(version)
+-    from tips.lineage import snapshot_config
+     receipt=load(Path(run)/'checkpoints'/str(version)/'commit.json')
+     digest=sha(p/'source.json')
+     if (receipt['step']!=version or receipt['teacher']!=version or
+-        receipt['teacher_sha']!=digest or receipt['config']!=snapshot_config(Path(run),version)):
++        receipt['teacher_sha']!=digest or receipt['config']!=sha(Path(run)/'config.json')):
+         raise ValueError('uncommitted teacher')
+     current=(str(p),version,digest,signature(p))
+     if previous is None:
+--- a/tips/state.py
++++ b/tips/state.py
+@@ -92,9 +92,8 @@
+ def verify_export(run,step):
+     p=checked_run(run)/'exports'/str(step)
+     x=load(p/'source.json')
+-    from tips.lineage import snapshot_config
+     if (step<=0 or x['source']!='updated_actor' or x['step']!=step or
+-        x['config']!=snapshot_config(run,step) or
++        x['config']!=sha(run/'config.json') or
+         x['files']!={f.name:sha(f) for f in p.iterdir() if f.name!='source.json' and f.is_file()}):
+         raise ValueError('teacher source or digest mismatch')
+     return p
+--- a/vendor/verl/workers/actor/dp_actor.py
++++ b/vendor/verl/workers/actor/dp_actor.py
+@@ -215,7 +215,6 @@
+     def update_policy(self, data: DataProto):
+         # make sure we are in training mode
+         self.actor_module.train()
+-        expect_credit = data.meta_info.get('tips_expect_credit')
+ 
+         assert self.config.ppo_mini_batch_size % self.config.ppo_micro_batch_size == 0
+         self.gradient_accumulation = self.config.ppo_mini_batch_size // self.config.ppo_micro_batch_size
+@@ -303,9 +302,6 @@
+                 }
+                 append_to_dict(metrics, data)
+ 
+-            if expect_credit is not None:
+-                from tips.rank_metrics import aggregate, PRE
+-                aggregate(metrics, self.tips_step, PRE, expect_credit)
+             grad_norm = self._optimizer_step()
+             data = {'actor/grad_norm': grad_norm.detach().item(),
+                     'actor/param_probe_delta': self.tips_change, 'actor/lr_used': self.tips_used_lr,
+@@ -314,7 +310,4 @@
+         self.actor_optimizer.zero_grad()
+         metrics['actor/optimizer_steps_this_batch'] = batch_idx + 1
+         metrics['actor/adam_state_entries'] = len(self.actor_optimizer.state)
+-        if expect_credit is not None:
+-            from tips.rank_metrics import aggregate, POST
+-            aggregate(metrics, self.tips_step, POST)
+         return metrics

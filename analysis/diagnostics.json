@@ -1,0 +1,333 @@
+{
+  "scope": "Paired question-level indicators, TIPS minus A1. EM is a fraction. Coverage means an accepted answer string occurs. Evidence quality is unknown. Subgroups are descriptive and overlap across partitions.",
+  "all": {
+    "n": 480,
+    "tips_correct": 218,
+    "a1_correct": 215,
+    "tips_em": 0.45416666666666666,
+    "a1_em": 0.4479166666666667,
+    "both": 197,
+    "neither": 244,
+    "tips_only": 21,
+    "a1_only": 18,
+    "net_correct": 3,
+    "delta_pp": 0.625
+  },
+  "visible": {
+    "both": {
+      "n": 322,
+      "tips_correct": 209,
+      "a1_correct": 207,
+      "tips_em": 0.6490683229813664,
+      "a1_em": 0.6428571428571429,
+      "both": 192,
+      "neither": 98,
+      "tips_only": 17,
+      "a1_only": 15,
+      "net_correct": 2,
+      "delta_pp": 0.6211180124223602
+    },
+    "tips_only": {
+      "n": 2,
+      "tips_correct": 0,
+      "a1_correct": 0,
+      "tips_em": 0.0,
+      "a1_em": 0.0,
+      "both": 0,
+      "neither": 2,
+      "tips_only": 0,
+      "a1_only": 0,
+      "net_correct": 0,
+      "delta_pp": 0.0
+    },
+    "a1_only": {
+      "n": 4,
+      "tips_correct": 0,
+      "a1_correct": 2,
+      "tips_em": 0.0,
+      "a1_em": 0.5,
+      "both": 0,
+      "neither": 2,
+      "tips_only": 0,
+      "a1_only": 2,
+      "net_correct": -2,
+      "delta_pp": -50.0
+    },
+    "neither": {
+      "n": 152,
+      "tips_correct": 9,
+      "a1_correct": 6,
+      "tips_em": 0.05921052631578947,
+      "a1_em": 0.039473684210526314,
+      "both": 5,
+      "neither": 142,
+      "tips_only": 4,
+      "a1_only": 1,
+      "net_correct": 3,
+      "delta_pp": 1.9736842105263157
+    }
+  },
+  "query": {
+    "same": {
+      "n": 410,
+      "tips_correct": 187,
+      "a1_correct": 182,
+      "tips_em": 0.4560975609756098,
+      "a1_em": 0.44390243902439025,
+      "both": 169,
+      "neither": 210,
+      "tips_only": 18,
+      "a1_only": 13,
+      "net_correct": 5,
+      "delta_pp": 1.2195121951219512
+    },
+    "different": {
+      "n": 70,
+      "tips_correct": 31,
+      "a1_correct": 33,
+      "tips_em": 0.44285714285714284,
+      "a1_em": 0.4714285714285714,
+      "both": 28,
+      "neither": 34,
+      "tips_only": 3,
+      "a1_only": 5,
+      "net_correct": -2,
+      "delta_pp": -2.857142857142857
+    }
+  },
+  "ordered_top3": {
+    "same": {
+      "n": 440,
+      "tips_correct": 203,
+      "a1_correct": 198,
+      "tips_em": 0.46136363636363636,
+      "a1_em": 0.45,
+      "both": 184,
+      "neither": 223,
+      "tips_only": 19,
+      "a1_only": 14,
+      "net_correct": 5,
+      "delta_pp": 1.1363636363636365
+    },
+    "different": {
+      "n": 40,
+      "tips_correct": 15,
+      "a1_correct": 17,
+      "tips_em": 0.375,
+      "a1_em": 0.425,
+      "both": 13,
+      "neither": 21,
+      "tips_only": 2,
+      "a1_only": 4,
+      "net_correct": -2,
+      "delta_pp": -5.0
+    }
+  },
+  "query_and_ordered_top3": {
+    "same_query_same_top3": {
+      "n": 410,
+      "tips_correct": 187,
+      "a1_correct": 182,
+      "tips_em": 0.4560975609756098,
+      "a1_em": 0.44390243902439025,
+      "both": 169,
+      "neither": 210,
+      "tips_only": 18,
+      "a1_only": 13,
+      "net_correct": 5,
+      "delta_pp": 1.2195121951219512
+    },
+    "same_query_different_top3": {
+      "n": 0,
+      "tips_correct": 0,
+      "a1_correct": 0,
+      "tips_em": null,
+      "a1_em": null,
+      "both": 0,
+      "neither": 0,
+      "tips_only": 0,
+      "a1_only": 0,
+      "net_correct": 0,
+      "delta_pp": null
+    },
+    "different_query_same_top3": {
+      "n": 30,
+      "tips_correct": 16,
+      "a1_correct": 16,
+      "tips_em": 0.5333333333333333,
+      "a1_em": 0.5333333333333333,
+      "both": 15,
+      "neither": 13,
+      "tips_only": 1,
+      "a1_only": 1,
+      "net_correct": 0,
+      "delta_pp": 0.0
+    },
+    "different_query_different_top3": {
+      "n": 40,
+      "tips_correct": 15,
+      "a1_correct": 17,
+      "tips_em": 0.375,
+      "a1_em": 0.425,
+      "both": 13,
+      "neither": 21,
+      "tips_only": 2,
+      "a1_only": 4,
+      "net_correct": -2,
+      "delta_pp": -5.0
+    }
+  },
+  "shared_top3": {
+    "total": 1398,
+    "mean_per_question": 2.9125,
+    "by_count": {
+      "0": {
+        "n": 6,
+        "tips_correct": 0,
+        "a1_correct": 1,
+        "tips_em": 0.0,
+        "a1_em": 0.16666666666666666,
+        "both": 0,
+        "neither": 5,
+        "tips_only": 0,
+        "a1_only": 1,
+        "net_correct": -1,
+        "delta_pp": -16.666666666666668
+      },
+      "1": {
+        "n": 0,
+        "tips_correct": 0,
+        "a1_correct": 0,
+        "tips_em": null,
+        "a1_em": null,
+        "both": 0,
+        "neither": 0,
+        "tips_only": 0,
+        "a1_only": 0,
+        "net_correct": 0,
+        "delta_pp": null
+      },
+      "2": {
+        "n": 24,
+        "tips_correct": 12,
+        "a1_correct": 12,
+        "tips_em": 0.5,
+        "a1_em": 0.5,
+        "both": 10,
+        "neither": 10,
+        "tips_only": 2,
+        "a1_only": 2,
+        "net_correct": 0,
+        "delta_pp": 0.0
+      },
+      "3": {
+        "n": 450,
+        "tips_correct": 206,
+        "a1_correct": 202,
+        "tips_em": 0.4577777777777778,
+        "a1_em": 0.4488888888888889,
+        "both": 187,
+        "neither": 229,
+        "tips_only": 19,
+        "a1_only": 15,
+        "net_correct": 4,
+        "delta_pp": 0.8888888888888888
+      }
+    },
+    "order_only_changed": {
+      "n": 10,
+      "tips_correct": 3,
+      "a1_correct": 4,
+      "tips_em": 0.3,
+      "a1_em": 0.4,
+      "both": 3,
+      "neither": 6,
+      "tips_only": 0,
+      "a1_only": 1,
+      "net_correct": -1,
+      "delta_pp": -10.0
+    }
+  },
+  "by_method": {
+    "tips": {
+      "turns": {
+        "2": 472,
+        "3": 8
+      },
+      "full_to_visible": {
+        "retained": 324,
+        "lost": 0,
+        "gained": 0,
+        "absent_in_both": 156
+      },
+      "full": {
+        "covered": {
+          "n": 324,
+          "fraction": 0.675,
+          "correct": 209,
+          "em": 0.6450617283950617
+        },
+        "uncovered": {
+          "n": 156,
+          "fraction": 0.325,
+          "correct": 9,
+          "em": 0.057692307692307696
+        }
+      },
+      "visible": {
+        "covered": {
+          "n": 324,
+          "fraction": 0.675,
+          "correct": 209,
+          "em": 0.6450617283950617
+        },
+        "uncovered": {
+          "n": 156,
+          "fraction": 0.325,
+          "correct": 9,
+          "em": 0.057692307692307696
+        }
+      }
+    },
+    "a1": {
+      "turns": {
+        "2": 478,
+        "3": 2
+      },
+      "full_to_visible": {
+        "retained": 326,
+        "lost": 0,
+        "gained": 0,
+        "absent_in_both": 154
+      },
+      "full": {
+        "covered": {
+          "n": 326,
+          "fraction": 0.6791666666666667,
+          "correct": 209,
+          "em": 0.6411042944785276
+        },
+        "uncovered": {
+          "n": 154,
+          "fraction": 0.32083333333333336,
+          "correct": 6,
+          "em": 0.03896103896103896
+        }
+      },
+      "visible": {
+        "covered": {
+          "n": 326,
+          "fraction": 0.6791666666666667,
+          "correct": 209,
+          "em": 0.6411042944785276
+        },
+        "uncovered": {
+          "n": 154,
+          "fraction": 0.32083333333333336,
+          "correct": 6,
+          "em": 0.03896103896103896
+        }
+      }
+    }
+  }
+}

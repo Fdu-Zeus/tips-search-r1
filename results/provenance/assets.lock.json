@@ -1,0 +1,119 @@
+{
+  "revisions": {
+    "Qwen2.5-3B": "3aab1f1954e9cc14eb9509a215f9e5ca08227a9b",
+    "e5-base-v2": "f52bf8ec8c7124536f0efb74aca902b2995e5bcd",
+    "corpus": "69c1c00ffe7c5554c68d8548355cb22e46aabc51",
+    "index": "94f3f2befbca1120d342b274b21237b86725b18c",
+    "tokenizer": "3aab1f1954e9cc14eb9509a215f9e5ca08227a9b",
+    "tips_audit": "c8687e37cf899f7c20234ca666e616ef9f39be72",
+    "search_r1_record": "598e61bd1d36895726d28a8d06b3a15bed19f5d3",
+    "nq_record": "bcafb8dd07d453be3cbeeeb3f78be1841bddf92c"
+  },
+  "files": {
+    "shared/models/Qwen2.5-3B/config.json": {
+      "sha256": "27467e2fc311a7656c09a43ae9c3d408211e1f212bbddbc93c8596a06423826f",
+      "bytes": 683,
+      "mtime_ns": 1791543408268709827
+    },
+    "shared/models/Qwen2.5-3B/generation_config.json": {
+      "sha256": "8c970692323e3ea0e9b8b0a4dca79388d31226e41f83c9fd6014804280ebf6e8",
+      "bytes": 138,
+      "mtime_ns": 1791543409628851304
+    },
+    "shared/models/Qwen2.5-3B/merges.txt": {
+      "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+      "bytes": 1671839,
+      "mtime_ns": 1791543413987894233
+    },
+    "shared/models/Qwen2.5-3B/model-00001-of-00002.safetensors": {
+      "sha256": "f9558df91d3b89b4826e4db37439edb52f1d62a4fd602685013e7ca6b9f60f8f",
+      "bytes": 3968658944,
+      "mtime_ns": 1791544081654071541
+    },
+    "shared/models/Qwen2.5-3B/model-00002-of-00002.safetensors": {
+      "sha256": "51410930d5cf19a998fdb17ef0c46e4d9ace72c97a975a3331395a8a500f5edb",
+      "bytes": 2203268048,
+      "mtime_ns": 1791544385739513062
+    },
+    "shared/models/Qwen2.5-3B/model.safetensors.index.json": {
+      "sha256": "bc8aaa0c87d4335177e01c765f1de0db81661c67c1a72fbfb0d521b09f5ddc56",
+      "bytes": 35581,
+      "mtime_ns": 1791544391116953000
+    },
+    "shared/models/Qwen2.5-3B/tokenizer.json": {
+      "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "bytes": 7031645,
+      "mtime_ns": 1791544399889579919
+    },
+    "shared/models/Qwen2.5-3B/tokenizer_config.json": {
+      "sha256": "c91efca15ceff6e9ee9424db58a6f59cd41294e550a86cbd07e3c1fb500b34f9",
+      "bytes": 7228,
+      "mtime_ns": 1791544401569990000
+    },
+    "shared/models/Qwen2.5-3B/vocab.json": {
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "bytes": 2776833,
+      "mtime_ns": 1791544406652265991
+    },
+    "shared/models/e5-base-v2/config.json": {
+      "sha256": "01cc39aa39538a8179aa131c8a16adc03b506c92009f091502e4eb0c702f5f78",
+      "bytes": 650,
+      "mtime_ns": 1791543408299576102
+    },
+    "shared/models/e5-base-v2/model.safetensors": {
+      "sha256": "d0d559c47d5f71b1d280b13b62a2657f3e3bc70c0786f9ab91a36545e6a8f693",
+      "bytes": 437955512,
+      "mtime_ns": 1791543623741238211
+    },
+    "shared/models/e5-base-v2/special_tokens_map.json": {
+      "sha256": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+      "bytes": 125,
+      "mtime_ns": 1791543629123781562
+    },
+    "shared/models/e5-base-v2/tokenizer.json": {
+      "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+      "bytes": 711396,
+      "mtime_ns": 1791543633844822827
+    },
+    "shared/models/e5-base-v2/tokenizer_config.json": {
+      "sha256": "ae83fa6ca0333117ff12606020af925d648667ef70d92ff7f27d781ba0ca4544",
+      "bytes": 314,
+      "mtime_ns": 1791543635048331819
+    },
+    "shared/models/e5-base-v2/vocab.txt": {
+      "sha256": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
+      "bytes": 231508,
+      "mtime_ns": 1791543638388980000
+    },
+    "shared/datasets/search_r1/nq_search/train.parquet": {
+      "sha256": "df196dd6107b0276d2c5c1786f888e3985a773b113709a777dd14d4d1ab4b955",
+      "bytes": 7435127,
+      "mtime_ns": 1791304246840124368
+    },
+    "shared/datasets/search_r1/nq_search/test_500.parquet": {
+      "sha256": "be5d0ccc63efd1dc5537d7edbeb9759cd37fb94268b933c451d8b855c47d7494",
+      "bytes": 61267,
+      "mtime_ns": 1791304246865849344
+    },
+    "shared/datasets/search_r1/nq_search/eval_indices.json": {
+      "sha256": "fdeaef68681f4d6a2f043b9fc38b382e3b7686d648221b17511c9e9ee0c8521c",
+      "bytes": 4935,
+      "mtime_ns": 1791304246866391000
+    },
+    "shared/datasets/search_r1/corpus/wiki-18.jsonl.offsets.u64": {
+      "sha256": "e751fcbd14ab09a702c5da02d5f383b0ff3fdb1492ad83be6cf83fb2b1a34bb4",
+      "bytes": 168122592,
+      "mtime_ns": 1791305588552798408
+    },
+    "shared/datasets/search_r1/corpus/wiki-18.jsonl": {
+      "sha256": "43d7d3f58d01d711d95b00b70584211eea639fa46802905a4b7e11cf0617752d",
+      "bytes": 14393573105,
+      "mtime_ns": 1791305588499798945
+    },
+    "shared/datasets/search_r1/index/e5_hnsw64/e5_HNSW64.index": {
+      "sha256": "9487d8c21fbef5b1e3dca70d06685ecf6a4a6728b48ff510f0a6bca4fc81449c",
+      "bytes": 75656528422,
+      "mtime_ns": 1791551342628358777
+    }
+  }
+}

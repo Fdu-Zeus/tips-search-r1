@@ -1,0 +1,3 @@
+# Minimal environment for check_cpu.py. Use a CPU-only torch wheel where available.
+torch>=2.4
+numpy>=1.26

@@ -1,0 +1,3 @@
+* text eol=lf
+vendor/** -whitespace
+history/*.patch -whitespace

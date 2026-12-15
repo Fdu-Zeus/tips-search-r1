@@ -1,0 +1,13 @@
+{
+  "mode": "verification",
+  "prompts": 64,
+  "rollouts": 5,
+  "updates": 3,
+  "micro_per_gpu": 2,
+  "save_every": 2,
+  "alpha": 0.015662371410197457,
+  "refresh": 200,
+  "method": "TIPS + GRPO adaptation",
+  "approval": "preflight-only",
+  "rehearsal_at": 2
+}

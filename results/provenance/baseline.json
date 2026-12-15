@@ -1,0 +1,49 @@
+{
+  "run": "search_a1_deterministic_step1005_budget2_20261009_a1_greedy_v1",
+  "config": {
+    "budget": 2,
+    "seed": 42,
+    "generation": {
+      "do_sample": false,
+      "temperature": 0,
+      "top_p": 1,
+      "top_k": -1,
+      "n": 1,
+      "best_of": 1,
+      "max_tokens": 500
+    },
+    "batch_size": 32,
+    "max_prompt_length": 4096,
+    "max_start_length": 2048,
+    "max_obs_length": 512
+  },
+  "metrics": {
+    "correct_count": 215,
+    "answer_em": 0.4479166666666667,
+    "avg_search_calls": 1.0,
+    "avg_turns": 2.004166666666667,
+    "zero_search_rate": 0.0,
+    "one_search_rate": 1.0,
+    "two_or_more_search_rate": 0.0,
+    "search_distribution": {
+      "1": 480
+    },
+    "rows": 480,
+    "elapsed_seconds": 248.77199487388134,
+    "generation_invocations": 32,
+    "retrieval": {
+      "recorded_executed_query_count": 480,
+      "searched_trajectory_count": 480,
+      "full_top3_answer_string_coverage_count": 326,
+      "visible_answer_string_coverage_count": 326,
+      "full_top3_answer_string_coverage_rate_search": 0.6791666666666667,
+      "visible_answer_string_coverage_rate_search": 0.6791666666666667,
+      "metric_definition": "Accepted-answer string coverage, not verified supporting evidence; no-search denominator reported as null."
+    }
+  },
+  "sha256": {
+    "manifest.json": "6e2cc86858d3bc648a64e06aee3a32747d99dd51a2c9ce8f947621a19785a88c",
+    "trajectories.jsonl": "293e2a39493457bee924a699841bcb91a8c2861f0f17df45b6c764465b2ed345",
+    "metrics.json": "e1c67dd31bbb90413f28c174529611d46a9ab7dd734c96e13f9f0c9881762640"
+  }
+}

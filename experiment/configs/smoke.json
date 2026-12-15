@@ -1,0 +1,12 @@
+{
+  "mode": "smoke",
+  "prompts": 8,
+  "rollouts": 5,
+  "updates": 2,
+  "micro_per_gpu": 1,
+  "save_every": 2,
+  "alpha": null,
+  "refresh": 200,
+  "method": "TIPS + GRPO adaptation",
+  "approval": null
+}

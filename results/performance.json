@@ -1,0 +1,138 @@
+{
+  "through_step": 1005,
+  "parent": "tips_grpo_b64_20261213_c100",
+  "restored": {
+    "step": 600,
+    "commit_sha": "44bcfd433f961271c43e1992e348b02b2f7708f348cf2dfa4a2434e6c67989b8",
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "teacher": 600,
+    "alpha": 0.015662371410197457,
+    "driver_sha": "663fbe76960d5405bef9eb216d225c3ddbefa25d145f9ff5a096037f39add4ce",
+    "next_offset": 38400
+  },
+  "historical_matched_compute_ratio": [
+    0.9381147584877806,
+    0.8194499346977746,
+    1.8136745355354416,
+    2.040391749199876,
+    1.0618852415122193,
+    1.2120516000390786,
+    1.519857851383628,
+    0.696552848210532
+  ],
+  "last_rank_counts": {
+    "3": 11,
+    "4": 3,
+    "2": 12,
+    "7": 5
+  },
+  "parent_timing": {
+    "first": 580,
+    "last": 599,
+    "updates": 20,
+    "mean_wall_s": 136.5833331823349,
+    "mean_excluding_checkpoint_and_export_s": 136.58333204016088,
+    "median_s": 135.3226922173053,
+    "generation_s": 50.36752109825611,
+    "old_prob_s": 18.09647005945444,
+    "actor_s": 44.67267508078366,
+    "teacher_s": 7.432936606183648,
+    "query_count": 320.1,
+    "policy_tokens": 15218.5,
+    "observation_tokens": 151188.15,
+    "teacher_load_s": 1.0999057572335005,
+    "teacher_verify_s": 0.002433852478861809,
+    "teacher_host_hits": 20
+  },
+  "continuation_timing": {
+    "first": 986,
+    "last": 1005,
+    "updates": 20,
+    "mean_wall_s": 388.0573910474777,
+    "mean_excluding_checkpoint_and_export_s": 377.5935397295281,
+    "median_s": 374.9125316180289,
+    "generation_s": 144.46594377812,
+    "old_prob_s": 44.90073002129793,
+    "actor_s": 122.69488447997719,
+    "teacher_s": 22.425631308183075,
+    "query_count": 320.05,
+    "policy_tokens": 11238.4,
+    "observation_tokens": 150800.1,
+    "teacher_load_s": 6.979091256670654,
+    "teacher_verify_s": 2.224428632296622,
+    "teacher_host_hits": 19
+  },
+  "probability_checks": [
+    {
+      "step": 601,
+      "shadow": true,
+      "ranks": 8,
+      "max_final_error": 0.0,
+      "per_rank_shadow_s": [
+        43.13890838623047,
+        46.643599543720484,
+        37.5091225579381,
+        32.26299323514104,
+        43.72817246615887,
+        46.2590035200119,
+        47.743188347667456,
+        49.71918763592839
+      ],
+      "microbatches": 160,
+      "excluded_gradient_nonzero": 0,
+      "nonzero_credits": 465
+    },
+    {
+      "step": 602,
+      "shadow": false,
+      "ranks": 8,
+      "max_final_error": 0.0,
+      "per_rank_shadow_s": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "microbatches": 160,
+      "excluded_gradient_nonzero": 0,
+      "nonzero_credits": 653
+    }
+  ],
+  "retrieval": {
+    "passed": true,
+    "source_run": "tips_grpo_b64_20261212_v1",
+    "step": 80,
+    "queries": 280,
+    "documents": 840,
+    "max_score_error": 0.0,
+    "serial_parallel_identical": true,
+    "timings_s": {
+      "1": [
+        2.271907363086939,
+        2.267845395952463
+      ],
+      "2": [
+        1.3958930969238281,
+        1.404504757374525
+      ]
+    },
+    "chosen_workers": 2,
+    "archived_http_s": 35.959315817803144
+  },
+  "caveat": "First two updates are protocol checks. Windows have different examples, lengths and platform load.",
+  "descriptive_throughput_ratio": 0.36172052132564586,
+  "hours_at_recent_speed_excluding_eval": 0.0
+}

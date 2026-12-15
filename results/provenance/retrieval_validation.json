@@ -1,0 +1,21 @@
+{
+  "passed": true,
+  "source_run": "tips_grpo_b64_20261212_v1",
+  "step": 80,
+  "queries": 280,
+  "documents": 840,
+  "max_score_error": 0.0,
+  "serial_parallel_identical": true,
+  "timings_s": {
+    "1": [
+      2.271907363086939,
+      2.267845395952463
+    ],
+    "2": [
+      1.3958930969238281,
+      1.404504757374525
+    ]
+  },
+  "chosen_workers": 2,
+  "archived_http_s": 35.959315817803144
+}

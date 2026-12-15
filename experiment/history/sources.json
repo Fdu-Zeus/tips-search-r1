@@ -1,0 +1,80 @@
+{
+  "1005": {
+    "archive_sha256": "2319d851afdd67ad8ae08165c0c7bbec953cde1e104a0fe79f67088f95815f57",
+    "git": "66b19303135079ce8e84cfb6a5c4228c20990380",
+    "modifications": {
+      "configs/a1.yaml": "48fa48c07f9a0d08f37c716dd5dc5e0a165a293e943ca2264c653a513347d7e5",
+      "configs/assets.lock.json": "0746b48262b7db67a13b9854200298282d0e11ff96dd6fce735b26b5c17ea1fb",
+      "env.sh": "321f1375a4ef45782d5a3cc551840be556a2ac1a3a2c86301c7c5a4f512a3d38",
+      "operations/pipeline.py": "a5b1f64ab36e2d1b20a43872a9b95fc1726b048af2b16c81a349741bb8777b6d",
+      "pin.py": "c7fc32d649e742ba191af4fb1e05d831a5b9fa07a2bf253835349223a8afdad0",
+      "run.py": "9c953bbacbb34c0d33b06da67bfbb67dc911ab0900f65f52f3384dc236120f66",
+      "support/evaluate_route_a1.py": "77a21afa8ea542d606cc2caef4bf8671a6852a5442b6c32b207624a5d910faf9",
+      "vendor/search_r1/llm_agent/generation.py": "758f8541994dcdda8c7b776b6c153c100b5c387a33058e3a0240e93f57dc4198",
+      "vendor/verl/single_controller/ray/base.py": "73447287a59a0beb67a6e91eefcccce914ea67e9b127cdae29f159d0beff2153",
+      "vendor/verl/third_party/vllm/__init__.py": "9a1b9a8a579f4de9cc7e9d0419631a3d006e45ed5dc2d8504a96aab0954cac4a",
+      "vendor/verl/third_party/vllm/vllm_v_0_6_3/dtensor_weight_loaders.py": "5dec8742a5b36bd43a857e4dd97afd63d3c7b25128462391fdba5f7955d54f10",
+      "vendor/verl/third_party/vllm/vllm_v_0_6_3/worker.py": "1a0abe6917ea34587578247cffcebb5fc81d181f1f445418be5455f6f50cccb8",
+      "vendor/verl/trainer/main_ppo.py": "a384f3cc6d8086e2af19953fe86b38d570983d54ea5dde379e7245995c02aea9",
+      "vendor/verl/trainer/ppo/ray_trainer.py": "3c349d5da66c19cfd126cf6219930bdb096f36cdb1352ab0f9f4d02c2da05a9c",
+      "vendor/verl/utils/fsdp_utils.py": "f187c901f858abe7ea22166e0ddaf04725853b714e89aa8156ec85e209ac01de",
+      "vendor/verl/workers/actor/dp_actor.py": "8dcae44f54dc2a71aeb11fa264e23040666feaf54688e63261dff2fc39ce863f",
+      "vendor/verl/workers/fsdp_workers.py": "630565d0572123eb63c98199f104c0abbf9bfe43b3a079bafd32c81d1ea9d367",
+      "vendor/verl/workers/sharding_manager/fsdp_vllm.py": "d21a8fcb2d73bd972cf368c0db8413437b674f21297740d683a8b8d0e606c1de"
+    },
+    "manifest_sha256": "a07fc33993eeb60a47ef005b92a6b93ad674d35928f066162b717580fa0ee96d"
+  },
+  "600": {
+    "archive_sha256": "a1dd40f8cc109ea075f4682886d1075149285db80ab571e68eef3f8e601e76f1",
+    "git": "b28f359f43679966a6b76af5521b748cda3c8abd",
+    "patch_sha256": "7db93b00da550f2146cfa1d10b1f769de95019fa252b7f6cdb7e7876c0d88342",
+    "modifications": {
+      "configs/a1.yaml": "48fa48c07f9a0d08f37c716dd5dc5e0a165a293e943ca2264c653a513347d7e5",
+      "configs/assets.lock.json": "0746b48262b7db67a13b9854200298282d0e11ff96dd6fce735b26b5c17ea1fb",
+      "env.sh": "321f1375a4ef45782d5a3cc551840be556a2ac1a3a2c86301c7c5a4f512a3d38",
+      "operations/cutover.py": "23baa1ed9eb53dfeb7163b6473d250b2898609dd93314cb2b2e1aa3bb787cd4c",
+      "operations/pipeline.py": "ea3b740a7b22d34a8192e50285284eebef63ebe6c035142d5a0b16c05e5a4500",
+      "pin.py": "c7fc32d649e742ba191af4fb1e05d831a5b9fa07a2bf253835349223a8afdad0",
+      "run.py": "9c953bbacbb34c0d33b06da67bfbb67dc911ab0900f65f52f3384dc236120f66",
+      "support/evaluate_route_a1.py": "04c52669e29020567168ad8b25f069dff216f60aca7c7ab24ef30d2c4110187f",
+      "vendor/search_r1/llm_agent/generation.py": "758f8541994dcdda8c7b776b6c153c100b5c387a33058e3a0240e93f57dc4198",
+      "vendor/verl/single_controller/ray/base.py": "73447287a59a0beb67a6e91eefcccce914ea67e9b127cdae29f159d0beff2153",
+      "vendor/verl/third_party/vllm/__init__.py": "9a1b9a8a579f4de9cc7e9d0419631a3d006e45ed5dc2d8504a96aab0954cac4a",
+      "vendor/verl/third_party/vllm/vllm_v_0_6_3/dtensor_weight_loaders.py": "5dec8742a5b36bd43a857e4dd97afd63d3c7b25128462391fdba5f7955d54f10",
+      "vendor/verl/third_party/vllm/vllm_v_0_6_3/worker.py": "1a0abe6917ea34587578247cffcebb5fc81d181f1f445418be5455f6f50cccb8",
+      "vendor/verl/trainer/main_ppo.py": "a384f3cc6d8086e2af19953fe86b38d570983d54ea5dde379e7245995c02aea9",
+      "vendor/verl/trainer/ppo/ray_trainer.py": "3c349d5da66c19cfd126cf6219930bdb096f36cdb1352ab0f9f4d02c2da05a9c",
+      "vendor/verl/utils/fsdp_utils.py": "f187c901f858abe7ea22166e0ddaf04725853b714e89aa8156ec85e209ac01de",
+      "vendor/verl/workers/actor/dp_actor.py": "2a91c308c925d59914eecf98891f9f2fb05f72b31548ca5f994c348b1d5aed19",
+      "vendor/verl/workers/fsdp_workers.py": "630565d0572123eb63c98199f104c0abbf9bfe43b3a079bafd32c81d1ea9d367",
+      "vendor/verl/workers/sharding_manager/fsdp_vllm.py": "d21a8fcb2d73bd972cf368c0db8413437b674f21297740d683a8b8d0e606c1de"
+    },
+    "manifest_sha256": "da31f0849d7322e54f41b5c369936425ea6c6b11f074cb8d15905849743f1267"
+  },
+  "100": {
+    "archive_sha256": "dabf23c9ad26d830b233641cad2914aafed6b722a2f30603633dd7ce6ece3641",
+    "git": "1ea82768ed17cf233d1389191f1324040c95a9b7",
+    "patch_sha256": "3af9cd43d4146965d5e3b173c7f3117d477b2232d1578a728683a4a72f09aea2",
+    "modifications": {
+      "configs/a1.yaml": "48fa48c07f9a0d08f37c716dd5dc5e0a165a293e943ca2264c653a513347d7e5",
+      "configs/assets.lock.json": "0746b48262b7db67a13b9854200298282d0e11ff96dd6fce735b26b5c17ea1fb",
+      "env.sh": "321f1375a4ef45782d5a3cc551840be556a2ac1a3a2c86301c7c5a4f512a3d38",
+      "operations/pipeline.py": "982d992f8ea7a957617ab1579538593f9c8b19881e89cec95279e7da26ba1fa7",
+      "pin.py": "c7fc32d649e742ba191af4fb1e05d831a5b9fa07a2bf253835349223a8afdad0",
+      "run.py": "9c953bbacbb34c0d33b06da67bfbb67dc911ab0900f65f52f3384dc236120f66",
+      "support/evaluate_route_a1.py": "4f029f2167f12e6859a672b979de26370449c6f4b9e3005235d967422c9f72b1",
+      "vendor/search_r1/llm_agent/generation.py": "758f8541994dcdda8c7b776b6c153c100b5c387a33058e3a0240e93f57dc4198",
+      "vendor/verl/single_controller/ray/base.py": "73447287a59a0beb67a6e91eefcccce914ea67e9b127cdae29f159d0beff2153",
+      "vendor/verl/third_party/vllm/__init__.py": "9a1b9a8a579f4de9cc7e9d0419631a3d006e45ed5dc2d8504a96aab0954cac4a",
+      "vendor/verl/third_party/vllm/vllm_v_0_6_3/dtensor_weight_loaders.py": "5dec8742a5b36bd43a857e4dd97afd63d3c7b25128462391fdba5f7955d54f10",
+      "vendor/verl/third_party/vllm/vllm_v_0_6_3/worker.py": "1a0abe6917ea34587578247cffcebb5fc81d181f1f445418be5455f6f50cccb8",
+      "vendor/verl/trainer/main_ppo.py": "a384f3cc6d8086e2af19953fe86b38d570983d54ea5dde379e7245995c02aea9",
+      "vendor/verl/trainer/ppo/ray_trainer.py": "920d7685bf597474cf4df4498e4f8702bc6920ed2d43ea124668603c1413f630",
+      "vendor/verl/utils/fsdp_utils.py": "f187c901f858abe7ea22166e0ddaf04725853b714e89aa8156ec85e209ac01de",
+      "vendor/verl/workers/actor/dp_actor.py": "2a91c308c925d59914eecf98891f9f2fb05f72b31548ca5f994c348b1d5aed19",
+      "vendor/verl/workers/fsdp_workers.py": "3b6a1c5344c7751fee0f83d37976e48eda6e8bbea169c57b23805b66ec5d6e32",
+      "vendor/verl/workers/sharding_manager/fsdp_vllm.py": "d21a8fcb2d73bd972cf368c0db8413437b674f21297740d683a8b8d0e606c1de"
+    },
+    "manifest_sha256": "b4615e6cdb7b5b429472e3b066022bfdf206d67ca4b306fea336fdaed23b3708"
+  }
+}

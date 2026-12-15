@@ -1,0 +1,8 @@
+{
+  "run_id": "tips_grpo_b64_20261213_c100",
+  "time": 1797209416.344529,
+  "stage": "stopped",
+  "completed": 607,
+  "reason": "policy log probability or segment gradient mismatch",
+  "automatic_retries": 0
+}
