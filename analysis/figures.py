@@ -158,6 +158,33 @@ def credit():
     return p.svg()
 
 
+def credit_cohorts():
+    record = read(D/'credit_groups.json')
+    c = record['cohorts']
+    total, em, extra = c['all']['groups'], c['mixed']['groups'], c['uniform']['opposing']
+    p = Plot(266, '同一批轨迹，可区分的题组从 16.23% 扩至 47.02%')
+    p.text(21, 31, f'同一批 {total:,} 个训练题组', 21, INK, 700)
+    p.text(898, 31, '每组 5 条轨迹', 17, DIM, 400, 'end')
+    for x, label, count, color in [(22, '终局 EM 有差异', em, BLUE),
+                                    (342, '同分组新增检索区分', extra, TEAL)]:
+        p.rect(x, 53, 12, 12, color, 2)
+        p.text(x+23, 66, f'{label}   {count:,}', 18, INK, 500)
+    left, width = 176, 600
+    for i in range(2):
+        y = 96+64*i
+        p.text(22, y+22, ('仅用终局 EM', '加入检索信用')[i], 18, INK, 600)
+        p.rect(left, y, width, 31, FAINT)
+        p.rect(left, y, width*em/total, 31, BLUE)
+        if i:
+            p.rect(left+width*em/total, y, width*extra/total, 31, TEAL)
+        p.text(895, y+24, f'{(em+i*extra)/total:.2%}', 24, (BLUE, TEAL)[i], 700, 'end')
+    for k in range(5):
+        x = left+width*k/4
+        p.text(x, 218, f'{k*25}%', 15, DIM, 400, 'middle')
+    p.text(22, 253, '同分组中，若同一检索轮次既有信用高于 +10⁻⁶ 的动作，又有低于 −10⁻⁶ 的动作，计一次。', 16, DIM)
+    return p.svg()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true')
@@ -165,6 +192,7 @@ def main():
     data, timeline = history()
     outputs = {FIG/'paired.svg': paired(read(HERE/'summary.json')),
                FIG/'training.svg': training(data), FIG/'credit.svg': credit(),
+               FIG/'groups.svg': credit_cohorts(),
                HERE/'history.json': json.dumps(timeline, indent=2)+'\n'}
     for file, body in outputs.items():
         if args.check:
@@ -172,7 +200,7 @@ def main():
         else:
             file.parent.mkdir(exist_ok=True, parents=True)
             file.write_bytes(body.encode('utf-8'))
-    print('OK: 1,005 steps, 23 checkpoint records, 4 windows, 3 figures')
+    print('OK: 1,005 steps, 23 checkpoint records, 4 windows, 4 figures')
 
 
 if __name__ == '__main__':

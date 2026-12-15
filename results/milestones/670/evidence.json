@@ -1,0 +1,42 @@
+{
+  "step": 670,
+  "hashes": {
+    "tips": {
+      "manifest.json": "8b34bb745b130d646167642c775a0c75e343ccf4455d2389bb6f421e8084ee05",
+      "trajectories.jsonl": "ea9f69784ec8cc59ddc3b6c70af710742743624a7a18c4027e078b47fb8103a4",
+      "metrics.json": "97b5b335877434331e99fb1a1a64d73c545c980a02f6c52d6aa6dd88264ed894",
+      "retrieval_events.jsonl": "fd72fa4df4bfc8ef3f5b40ce6515200d0b6baf6c20a54169c7ed1d5975711ff5"
+    },
+    "archived": {
+      "manifest.json": "4adaccfb2565adc86963b34af521e158dbf2c2b9d583bcf6da2a82c43c5d09cd",
+      "trajectories.jsonl": "ddcf5985ac74c0fe5190e73df0c2a81f315683dd204579c1666e55628b861e4d",
+      "metrics.json": "6050266295ec7067fc6609659c61d583ad5a1f50ce251b574c0cbe3dea385fb6",
+      "retrieval_events.jsonl": "689b02e5a3fdc9abd0dfc120434a5dce51e49cabbf8341f93a5d46d1027f2fa2"
+    }
+  },
+  "evaluator_sha256": "4e0c7a2b5e2de2953c6c5ac9bfda82025b9c7257ff8c65472da26d99291bf5f9",
+  "launcher_sha256": "191730db0f3cabba77cc946b11e9b2a84bd77db38468869873de99a159972402",
+  "replay": {
+    "passed": true,
+    "source_run": "tips_grpo_b64_20261212_v1",
+    "step": 80,
+    "queries": 280,
+    "documents": 840,
+    "max_score_error": 0.0,
+    "serial_parallel_identical": true,
+    "timings_s": {
+      "1": [
+        2.4846447184681892,
+        2.6752414032816887
+      ],
+      "2": [
+        1.451365616172552,
+        1.6282351613044739
+      ]
+    },
+    "chosen_workers": 2,
+    "archived_http_s": 35.959315817803144
+  },
+  "checkpoint_metadata_unchanged": true,
+  "finished_utc": "2026-12-15T15:09:50.479419+00:00"
+}

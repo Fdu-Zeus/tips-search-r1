@@ -17,6 +17,7 @@ def load(f):
 s = load(here/'summary.json')
 e = s['evaluation']
 timeline = load(here/'history.json')
+checkpoints = load(here/'milestones.json')
 versions = load(data/'provenance'/'run.json')
 weights = load(data/'provenance'/'weights_check.json')
 if (e['both'], e['neither'], e['tips_only'], e['a1_only']) != (197, 244, 21, 18):
@@ -49,9 +50,9 @@ pages = []
 def page(tag, title, desc, body, source):
     i = len(pages)+1
     pages.append(f'''<section class="page" id="p{i}"><header><span><i></i> SEARCH-R1　/　TIPS</span>
-    <span>{tag}</span><span>2026.12.15</span></header>
+    <span>{tag}</span><span>v1.1 · 2026.12</span></header>
     <main><h1>{title}</h1><p class="lead">{desc}</p>{body}</main>
-    <footer><span>{source}</span><b>{i:02}　/　08</b></footer></section>''')
+    <footer><span>{source}</span><b>{i:02}　/　10</b></footer></section>''')
 
 
 css = """
@@ -102,15 +103,22 @@ code{font:13.1px/1.5 Consolas,monospace;color:var(--blue)}
 .flow span:nth-of-type(3){background:#e1f4ef;color:var(--teal)}
 a{text-decoration:none;color:var(--blue)}
 @media screen and (min-width:821px), print {
-#p3,#p4,#p5,#p6,#p8{line-height:1.58}
-#p3 th,#p3 td,#p4 th,#p4 td,#p5 th,#p5 td,#p6 th,#p6 td,#p8 th,#p8 td{padding:5.5px 8px}
-#p5 h1,#p6 h1,#p8 h1{margin-top:27px}
-#p5 h2,#p6 h2,#p8 h2{margin-top:15px}
-#p5 svg{width:92%;margin:9px auto}
-#p6 .stats{margin:13px 0}
-#p8 pre{padding:10px 14px;line-height:1.5}
-#p8 aside{margin-top:11px;padding:10px 14px}
-#p8 .lead{margin-bottom:10px}
+#p3,#p4,#p7,#p8,#p10{line-height:1.58}
+#p3 th,#p3 td,#p4 th,#p4 td,#p7 th,#p7 td,#p8 th,#p8 td,#p10 th,#p10 td{padding:5.5px 8px}
+#p7 h1,#p8 h1,#p10 h1{margin-top:27px}
+#p7 h2,#p8 h2,#p10 h2{margin-top:15px}
+#p7 svg{width:92%;margin:9px auto}
+#p8 .stats{margin:13px 0}
+#p10 pre{padding:10px 14px;line-height:1.5}
+#p10 aside{margin-top:11px;padding:10px 14px}
+#p10 .lead{margin-bottom:10px}
+}
+@media screen and (min-width:821px), print {
+#p5,#p6{line-height:1.55}
+#p5 th,#p5 td,#p6 th,#p6 td{padding:5px 7px}
+#p5 h2,#p6 h2{margin-top:16px}
+#p5 h1,#p6 h1{margin-top:27px}
+#p6 svg{width:97%;margin:8px auto}
 }
 @media print{body{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.page{margin:0}}
 @media screen and (max-width:820px){
@@ -129,7 +137,7 @@ page('01　研究结论', 'Search-R1 + TIPS<br><em>逐轮信息奖励与检索�
      <h2>多答对 3 题，现有证据不足以确认稳定收益</h2>
      <p>两次运行有 39 题的对错不同。逐题配对后，TIPS 独有正确 21 题，历史 GRPO 独有正确 18 题。精确双侧 McNemar 检验 p = 0.7493。上图的配对 bootstrap 区间跨过零，且只反映重抽题目的不确定性。</p>
      <h2>检索次数相同，答案字符串覆盖略低</h2>
-     <p>两边 480 题都只检索一次，尽管预算允许两次。TIPS 的可见检索内容在 324 题出现了参考答案字符串，历史 GRPO 为 326 题。当前评测没有显示多轮检索优势。</p>''' +
+     <p>末步评测中，两边 480 题都只检索一次，尽管预算允许两次。末步 TIPS 的可见检索内容在 324 题出现了参考答案字符串，历史 GRPO 为 326 题。当前评测没有显示多轮检索优势。</p>''' +
      panel('结论适用范围', '训练链条完整，过程信用进入了策略更新。历史对照只含单次运行，评分与检索环境仍有未核实项。没有同协议的未训练 Base 分数，无法估算相对 Base 的提升幅度。'),
      '数据　paired_480.csv　/　comparison.json　/　analysis/summary.json')
 
@@ -176,12 +184,66 @@ page('04　训练过程', '从采样轨迹到最终评测',
     '<small>横轴为已提交步数，从第 50 步开始画完整窗口。蓝色实线为 TIPS，棕色虚线为历史 A1。相邻窗口重叠。</small>' +
     table(['训练窗口','TIPS EM','历史 GRPO','差值 / 百分点','每侧轨迹'],window_rows) +
     '''<p>第 335 步附近 TIPS 落后，后两个窗口小幅领先。两次训练的题目排列不同，1,005 步中有 946 步在同一步号没有共同题目，另外 59 步各仅重合一个题目 ID。这些窗口只描述训练趋势。</p>
-    <h2>固定题成绩另列，缺失点保留为空</h2>''' +
-    table(['固定 480 题','第 335 步','第 670 步','第 1,005 步'],[
-      ('历史 GRPO','189 · 39.38%','207 · 43.13%','215 · 44.79%'),
-      ('TIPS','未评测','未评测','218 · 45.42%')]) +
-    panel('为什么训练 42% 可以对应评测 45%？','训练每题采样五次，统计每条轨迹的命中率。评测在另一组问题上只做一次贪心解码。两者的题目、权重时点和解码都有差异，评测分数没有必须低于训练均值的约束。'),
+    <h2>同一训练阶段，测量的是两类行为</h2>
+    <p>训练每道题采样五次，温度为 1，汇总窗口中不同步的轨迹。固定题只在指定权重快照上进行一次贪心解码。下一页将三个检查点的结果按题号对齐，分别比较历史 GRPO，以及本次训练前后的变化。</p>''' +
+    panel('为什么训练 42% 可以对应评测 45%？','训练的最后 100 步共答对 13,578 / 32,000 条轨迹。末步的贪心评测答对 218 / 480 题。题目、权重时点和解码方式共同变化，评测分数可以高于训练均值。'),
     '数据　history.csv　/　analysis/history.json　/　results/provenance/run.json')
+
+def percent(n):
+    # Round the exact fraction n/480 to two decimal percent places, half up.
+    return f"{((int(n)*10000+240)//480)/100:.2f}%"
+
+
+def metric_cell(step, method):
+    row = checkpoints['by_step'][str(step)][method]
+    return f"{row['correct_count']} · {percent(row['correct_count'])}"
+
+
+def evaluation_row(step):
+    e = checkpoints['by_step'][str(step)]
+    low, high = e['paired_bootstrap_percentile_95_pp']
+    return (f'{step:,}',metric_cell(step,'tips'),metric_cell(step,'a1'),f"{e['delta_pp']:+.3f}",
+            f"{low:+.3f} 至 {high:+.3f}",f"{e['mcnemar_exact_two_sided']:.4f}")
+
+
+def match_row(step):
+    d = checkpoints['by_step'][str(step)]
+    return (f'{step:,}',d['both'],d['neither'],d['tips_only'],d['a1_only'],f"{d['net_correct']:+d}")
+
+
+def change_row(a,b):
+    x = checkpoints['transitions']['tips'][f'{a}_to_{b}']
+    return (f'{a:,} → {b:,}',x['retained_correct'],x['gained'],x['lost'],x['retained_wrong'],f"{x['net_correct']:+d}")
+
+
+stages = [335,670,1005]
+page('05　固定题评测', '三个进度点，同一批 480 题',
+    '用已保存的第 335、670 步 Actor 权重补做固定题评测，沿用最后一步的题目与顺序、生成预算、评分器和检索协议。每个检查点都与同一步的历史 GRPO 逐题配对。',
+    table(['步数','TIPS','历史 GRPO','差值','95% 区间','p 值'],[evaluation_row(k) for k in stages]) +
+    '''<small>前两列结果是答对数与 EM。差值和区间的单位为百分点，正值表示 TIPS 较高。各步均使用精确双侧 McNemar 检验和按题配对 bootstrap 百分位区间，未做多重比较校正。</small>
+    <h2>两个模型分歧在哪些题上</h2>''' +
+    table(['步数','共同答对','共同答错','仅 TIPS 对','仅 GRPO 对','净差'],[match_row(k) for k in stages]) +
+    '''<p>净差等于仅 TIPS 正确的题数减去仅历史 GRPO 正确的题数。三次比较反复使用同一批题目，彼此相关，不能把它们当成三次独立训练或合并成 1,440 道不同问题。</p>
+    <h2>同一 TIPS 模型随训练推进的变化</h2>''' +
+    table(['检查点变化','持续答对','由错转对','由对转错','持续答错','净变化'],[change_row(*t) for t in [(335,670),(670,1005),(335,1005)]]) +
+    '''<p>第 335 步到末步，TIPS 从 174 题增至 218 题，净增 44 题，EM 上升 9.17 个百分点。“持续”只表示区间两端的对错相同，未假定中间状态。</p>''' +
+    panel('如何复核中间结果', '两次补评都从原始训练分支读取已提交的权重，逐文件核对导出摘要，并核对优化器步号和固定题号。未追加优化器更新。三个检查点的对照表、逐题 CSV 和跨步转移统计均已入库。'),
+    '数据　results/milestones/　/　results/paired_480.csv　/　analysis/milestones.json')
+
+page('06　TIPS 的作用', '同样答错，检索动作仍能得到反馈',
+    '每题有五条采样轨迹。它们全部答错或全部答对时，组内终局优势均为零。TIPS 还能依据检索带来的答案势能变化，给同一次检索的不同动作分配正负信用。',
+    fig('groups') +
+    table(['五条轨迹的终局','题组总数','有正负检索信用','占本行题组'],[
+        ('全部答错','36,143','15,190','42.03%'),
+        ('全部答对','17,740','4,616','26.02%'),
+        ('终局同分合计','53,883','19,806','36.76%')]) +
+    '''<p>同一批 TIPS 轨迹中，原有 10,437 个题组的终局对错不同。再加上 19,806 个终局同分但检索信用有正负区分的题组，共 30,243 组，覆盖率增加 30.79 个百分点。这一指标衡量训练中可获得区分信号的题组比例。</p>
+    <h2>第 2 步的真实例子</h2>
+    <p>这一组五条轨迹全错，其中两条执行了第二次检索。第二次检索带来的缩放增量分别为 −0.008234 和 +0.039804。减去同轮均值后，两个动作段得到方向相反的优势。</p>''' +
+    table(['同题第二次检索','终局优势','缩放后增量','动作段实际优势'],[
+        ('轨迹 A','0','−0.008234','−0.024019'),('轨迹 B','0','+0.039804','+0.024019')]) +
+    panel('过程信用进入策略损失', '三步正式批量预检中，38,190 个记录有信用的策略位置中有 38,144 个位置对 log-prob 的损失梯度发生变化。300,003 个工具观察 token 的直接策略梯度均为零。推理只需 Actor，无需额外加载 Teacher。'),
+    '数据　results/credit_groups.json　/　analysis/credit_groups.py　/　results/provenance/verification.json')
 
 blocks = list(csv.DictReader((here/'teacher_blocks.csv').read_text(encoding='utf-8').splitlines()))
 def block(b):
@@ -189,7 +251,7 @@ def block(b):
             f"{float(b['fraction_zero']):.3%}", f"{float(b['delta_mean']):.4f}", f"{float(b['grad_mean']):.3f}")
 
 
-page('05　过程信号', '信用出现在哪些阶段？',
+page('07　过程信号', '信用出现在哪些阶段？',
     '正式训练中，Teacher 版本随已提交步数更新。按策略 token 统计，有 5,198,450 / 24,892,487 个位置记录了非零中心化信用。信用幅度随训练变化明显。',
     fig('credit') + '<small>* Teacher 1,000 仅覆盖最后 5 步，其余每段 200 步。左图含浮点残差，右图计入零值。</small>' +
     table(['步数','Teacher','训练 EM','输出率','零搜索','平均 d','梯度范数'], [block(b) for b in blocks]) +
@@ -200,7 +262,7 @@ page('05　过程信号', '信用出现在哪些阶段？',
     panel('如何判断稳定性', '全程梯度范数均值 0.709、峰值 4.609，缩放后信息增量绝对峰值 1.311。非零值计数可受舍入影响，结合信用幅度和策略梯度差探针，才能判断是否实际产生训练信号。'),
     '数据　steps.csv　/　analysis/teacher_blocks.csv　/　experiment/tips/limits.py')
 
-page('06　逐题归因边界', '多答对的 3 题来自哪里？',
+page('08　逐题归因边界', '多答对的 3 题来自哪里？',
     '按两个模型返回的文档和参考答案字符串分组。组内差值能定位分歧发生的场景，但这些分组来自模型行为，无法单独确定查询、检索或作答能力的因果作用。',
     stats([('410 题', '查询字符串完全相同'), ('440 题', '前三篇文档与顺序相同'), ('39 题', '最终对错不同')]) +
     table(['比较口径','题数','TIPS 对','GRPO 对','仅 TIPS / 仅 GRPO','净差'],[
@@ -213,10 +275,10 @@ page('06　逐题归因边界', '多答对的 3 题来自哪里？',
       ('仅 GRPO 有',4,0,2,'0 / 2','−2'),('双方均无',152,9,6,'4 / 1','+3')]) +
     '''<p>以各模型自己的覆盖为分母，TIPS 在覆盖时答对 209/324（64.51%），未覆盖时答对 9/156（5.77%）。历史 GRPO 分别为 209/326（64.11%）和 6/154（3.90%）。覆盖时双方各答对 209 题，但题目集合略有不同。</p>
     <p>两边完整前三篇与模型可见反馈的覆盖标记逐题相同。这只说明当前的截断没有改变这个二值指标。答案串出现可能只是同名或偶然匹配，未出现也可能有同义表述。</p>''' +
-    panel('不能从这组数据推出什么', '相同文档下净多答对 5 题，提示值得进一步检查作答环节。原始推理、上下文和模型本身仍可能不同。双方从未在评测中用满两次检索预算，也没有多轮优势的直接证据。'),
+    panel('不能从这组数据推出什么', '相同文档下净多答对 5 题，提示值得进一步检查作答环节。原始推理、上下文和模型本身仍可能不同。末步双方均未用满两次检索预算，也没有多轮优势的直接证据。'),
     '数据　eval_diagnostics.csv　/　paired_480.csv　/　analysis/diagnostics.json')
 
-page('07　恢复与资源', '保留停机证据，避免重复计步',
+page('09　恢复与资源', '保留停机证据，避免重复计步',
     '从首步提交到末步提交历时约 72 小时 57 分，包含切换和停机。北京时间 12 月 15 日 18:53:51 提交最后一步，随后用导出的 Actor 完成固定题评测。',
     table(['计入区间','原提交前缀','首步提交 · 北京时间','末步提交 · 北京时间','起始偏移'],[
       ('1–100','1ea8276','12/12　17:56','12/13　02:40','0'),
@@ -235,8 +297,8 @@ page('07　恢复与资源', '保留停机证据，避免重复计步',
     panel('局部优化验证与端到端速度', '280 次查询的串行与双进程检索结果一致，耗时约 2.27 秒和 1.40 秒。第 601、602 步记录的旧策略概率核对最大误差为 0。训练第 580–599 步均耗时 136.6 秒，最后 20 步为 388.1 秒，后者包含保存与导出，两段负载不同，不能据此宣称整体提速。'),
     '证据　performance.json　/　rank_summary.json　/　results/provenance/prior_stop_608.json')
 
-page('08　归档与复核', '从最终分数追到原始运行',
-    '本次归档保留最终链条的逐步汇总、逐题配对、三阶段可还原的实验源码，以及资源、快照和评分器的核验记录。原始训练环境继续保存大文件和文本轨迹。',
+page('10　归档与复核', '从最终分数追到原始运行',
+    '本次归档保留最终链条的逐步汇总、三个进度点的逐题配对、三阶段实验源码，以及资源、快照和评分器的核验记录。原始训练环境继续保存大文件和文本轨迹。',
     '''<h2>全程与收尾阶段的行为</h2>''' +
     table(['指标','全程　321,600 条','最后 100 步　32,000 条'],[
       ('训练 EM','113,009 · 35.14%','13,578 · 42.43%'),

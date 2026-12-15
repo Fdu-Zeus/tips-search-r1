@@ -70,8 +70,35 @@ def verify():
             require(run['evaluation'][side][key] == digest, f'{side}/{key}')
     scorer = read(P/'scorers.json')
     require(scorer['tips_sha'] == scorer['archived_copy_sha'] and not scorer['runtime_identity_proven'], 'scoring caveat')
+    for step in (335, 670):
+        folder = R/'milestones'/str(step)
+        check = read(folder/'export_check.json')
+        evidence = read(folder/'evidence.json')
+        comp = read(folder/'comparison.json')
+        stage = next(item for item in run['stages'] if item['first'] <= step <= item['last'])
+        require(step == check['step'] == check['export']['step'] == evidence['step'], 'milestone step')
+        require(check['config_sha256'] == check['export']['config'] == stage['config_sha256'], 'milestone config')
+        require(check['run_id'] == stage['run_id'], 'milestone branch')
+        require(check['checkpoint_sha256'] == checkpts[step]['manifest_sha256'], 'milestone commit record')
+        require(check['verified_files'] == len(check['export']['files']) == 23, 'Actor file count')
+        require(check['export']['source']=='updated_actor' and evidence['checkpoint_metadata_unchanged'], 'Actor')
+        require(check['export_sha256']==hashlib.sha256(json.dumps(check['export'],indent=2).encode()).hexdigest(), 'Actor manifest hash')
+        require(check['scorer_sha256']==scorer['tips_sha'], 'same TIPS scorer')
+        require(evidence['evaluator_sha256']==sha(HERE/'evaluate_intermediate.py'), 'supplementary evaluator')
+        require(evidence['launcher_sha256']==sha(HERE/'run_intermediate.py'), 'supplementary supervisor')
+        replay=evidence['replay']
+        require(replay['passed'] and replay['serial_parallel_identical'] and replay['queries']==280
+                and replay['documents']==840 and replay['max_score_error']<1e-5, 'retrieval verification')
+        for side in ('tips','archived'):
+            require(all(evidence['hashes'][side][name]==value for name,value in comp[side]['sha256'].items()), 'pair provenance')
+        if (folder/'eval_diagnostics.csv').exists():
+            from diagnostics import validate
+            from reproduce import table
+            prefix = f'milestones/{step}/'
+            validate(table(prefix+'eval_diagnostics.csv'),table(prefix+'paired_480.csv'),comp)
     print(f"OK: {len(files)} result files, {len(digests)} source records, training lineage and export inventory", flush=True)
-    for script in ('reproduce.py', 'diagnostics.py', 'figures.py'):
+    subprocess.run([sys.executable, '-B', str(HERE/'validate_credits.py')], check=True, cwd=ROOT)
+    for script in ('reproduce.py', 'diagnostics.py', 'figures.py', 'milestones.py'):
         subprocess.run([sys.executable, '-B', str(HERE/script), '--check'], check=True, cwd=ROOT)
 
 

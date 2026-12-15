@@ -1,6 +1,6 @@
 # 离线复核
 
-在仓库根目录使用 Python 3.11 或更高版本，无需安装依赖、连接网络或加载权重。第一条命令核验发布清单、训练谱系、原始记录引用、逐题统计、历史时间窗和三张图。第二条命令运行正常及异常输入测试。
+在仓库根目录使用 Python 3.11 或更高版本，无需安装依赖、连接网络或加载权重。第一条命令核验发布清单、训练谱系、原始记录引用、逐题统计、历史时间窗、同分题组、三个检查点和四张图。第二条命令运行正常及异常输入测试。
 
 ```bash
 python -B analysis/verify.py
@@ -40,6 +40,7 @@ python -m unittest discover -s tests -v
 ```bash
 python -B analysis/reproduce.py
 python -B analysis/diagnostics.py
+python -B analysis/milestones.py
 python -B analysis/figures.py
 python -B analysis/report.py
 python -B analysis/explorer.py
@@ -49,3 +50,10 @@ python -B analysis/explorer.py
 - [history.json](history.json) 汇总两个训练序列在相同窗口的各自 EM 和题目交集。绘图的滑动平均从第 50 步开始。题目不同，训练窗口不用于配对检验。
 - [report.py](report.py) 是本次归档的定稿排版脚本，文字针对该次记录撰写。用 Chrome 打开 HTML 后按 A4、100% 比例、无边距、无页眉页脚、勾选背景图形打印即可生成 PDF。
 - [explorer.py](explorer.py) 将数值和题号嵌入自包含 HTML，用于离线筛选。[export_diagnostics.py](export_diagnostics.py) 可在持有两次原始评测目录时以 `--tips` 和 `--a1` 指定输入，核对输入摘要并将诊断 CSV 写入标准输出。仓库仅提供导出的字段。
+
+
+## 补评与检索信用
+
+- [三个检查点](milestones.json)含三个进度点的逐题配对、同一模型跨步由错转对和由对转错的题数，以及三次答对模式。键名的三位数字依次对应 335、670 和 1,005 步，1 表示正确。每一对检查点都在同一批 480 题上计算，不把三个时点当成独立样本。多次检验未作多重比较校正。
+- [同分题组分析](../docs/credit-evidence.md)按训练题组统计双向检索信用。[离线检查](validate_credits.py)直接核对已发布的匿名计数、实例、逐步汇总和预检结果。有权访问原始记录时可以用 `python analysis/credit_groups.py RUN_V1 RUN_C100 RUN_C600` 重新提取，按时间顺序传入三个各自含 `turns/` 的运行目录。
+- [中间评测入口](evaluate_intermediate.py)和[任务调度](run_intermediate.py)对应原实验环境的两次只读推理。运行前需要原始 Actor、已提交的训练记录、对应的历史结果以及验证过的检索服务。见[补评说明](../results/milestones/README.md)。
